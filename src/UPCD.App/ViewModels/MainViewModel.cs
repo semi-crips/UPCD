@@ -13,8 +13,6 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private readonly SettingsService _settingsService = new();
     private readonly UpdateService _updateService = new();
     private readonly HardwareInventoryService _hardwareInventory = new();
-    private readonly WindowsEventLogService _windowsEventLog = new();
-    private bool _isReadingWindowsEvents;
     private bool _isScanning;
     private bool _hasScannedHardware;
     private AppSettings _settings = new();
@@ -24,13 +22,6 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public ObservableCollection<HardwareItem> HardwareItems { get; } = [];
-    public ObservableCollection<WindowsEventItem> WindowsEvents { get; } = [];
-    public bool IsReadingWindowsEvents { get => _isReadingWindowsEvents; private set { if (_isReadingWindowsEvents == value) return; _isReadingWindowsEvents = value; OnPropertyChanged(); OnPropertyChanged(nameof(WindowsEventsScanLabel)); } }
-    public string WindowsErrorsTitle => IsEnglish ? "Windows event log" : "Журнал событий Windows";
-    public string WindowsEventsScanLabel => IsReadingWindowsEvents ? (IsEnglish ? "Analyzing…" : "Анализ…") : (IsEnglish ? "Analyze last 7 days" : "Анализировать за 7 дней");
-    public string WindowsEventsDescription => IsEnglish ? "Reads the Windows System event log for the last 7 days. Only critical events, errors and warnings are shown. No system settings or logs are changed." : "Читает системный журнал Windows за последние 7 дней. Показываются критические события, ошибки и предупреждения. Настройки и журналы не изменяются.";
-    public string WindowsEventsEmptyLabel => IsEnglish ? "No matching events found in the last 7 days. This does not guarantee that the system has no issues." : "Подходящих событий за последние 7 дней не найдено. Это не гарантирует отсутствие проблем в системе.";
-    public string WindowsEventsDisclaimer => IsEnglish ? "Important: event records are evidence, not a confirmed diagnosis. Check the event time and details against the symptoms." : "Важно: записи журнала — это свидетельства, а не подтверждённый диагноз. Сопоставляйте время и подробности событий с симптомами.");
     public bool IsScanning { get => _isScanning; private set { if (_isScanning == value) return; _isScanning = value; OnPropertyChanged(); OnPropertyChanged(nameof(ScanLabel)); } }
     public string HardwareSummary => HardwareItems.Count == 0 ? (IsEnglish ? "No inventory entries" : "Сведения об оборудовании не получены") : (IsEnglish ? $"Found {HardwareItems.Count} hardware and system entries" : $"Получено записей об оборудовании и системе: {HardwareItems.Count}");
     public string CpuSummary => GetCategorySummary("CPU");
@@ -158,31 +149,6 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
     }
 
-    public async Task AnalyzeWindowsEventsAsync()
-    {
-        if (IsReadingWindowsEvents) return;
-        IsReadingWindowsEvents = true;
-        WindowsEvents.Clear();
-        Status = IsEnglish ? "Reading the Windows System event log…" : "Читаем системный журнал Windows…";
-        try
-        {
-            var events = await _windowsEventLog.ReadRecentAsync();
-            foreach (var item in events) WindowsEvents.Add(item);
-            Status = events.Count == 0
-                ? (IsEnglish ? "Analysis completed. No matching events were found." : "Анализ завершён. Подходящих событий не найдено.")
-                : (IsEnglish ? $"Analysis completed: {events.Count} event(s)." : $"Анализ завершён: событий найдено — {events.Count}.");
-        }
-        catch (UnauthorizedAccessException)
-        {
-            Status = IsEnglish ? "Access to the Windows event log was denied. Check your account permissions." : "Нет доступа к системному журналу Windows. Проверьте права учётной записи.";
-        }
-        catch (Exception ex)
-        {
-            Status = (IsEnglish ? "Could not read the Windows event log: " : "Не удалось прочитать системный журнал Windows: ") + ex.Message;
-        }
-        finally { IsReadingWindowsEvents = false; }
-    }
-
     public async Task SaveSettingsAsync()
     {
         try
@@ -231,7 +197,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         foreach (var property in new[]
         {
-            nameof(Navigation), nameof(IsEnglish), nameof(WindowsErrorsTitle), nameof(WindowsEventsScanLabel), nameof(WindowsEventsDescription), nameof(WindowsEventsEmptyLabel), nameof(WindowsEventsDisclaimer), nameof(UpdateStatus), nameof(UpdateOptionsEnabled), nameof(HardwareSummary), nameof(CpuSummary), nameof(GpuSummary), nameof(MemorySummary), nameof(WelcomeLabel),
+            nameof(Navigation), nameof(IsEnglish), nameof(UpdateStatus), nameof(UpdateOptionsEnabled), nameof(HardwareSummary), nameof(CpuSummary), nameof(GpuSummary), nameof(MemorySummary), nameof(WelcomeLabel),
             nameof(StatusLabel), nameof(ScanLabel), nameof(SettingsHint), nameof(SettingsLabel),
             nameof(LanguageLabel), nameof(ThemeLabel), nameof(ModeLabel), nameof(AccentLabel),
             nameof(UpdatesLabel), nameof(AutoCheckLabel), nameof(WifiDownloadLabel),

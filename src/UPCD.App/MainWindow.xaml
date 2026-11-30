@@ -52,7 +52,7 @@
     </StackPanel>
    </DockPanel>
   </Border>
-  <ScrollViewer x:Name="MainContent" Grid.Column="2" VerticalScrollBarVisibility="Auto">
+  <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto">
    <StackPanel>
     <Grid Margin="0,4,0,22">
      <StackPanel>
@@ -119,35 +119,6 @@
       <CheckBox Content="{Binding ConfirmInstallLabel}" IsChecked="{Binding InstallAfterConfirmation}" IsEnabled="{Binding UpdateOptionsEnabled}" Foreground="{DynamicResource PrimaryText}" Margin="0,4"/>
       <TextBlock Text="{Binding UpdateStatus}" Foreground="{DynamicResource SecondaryText}" FontSize="11" Margin="0,8,0,12"/>
       <Button Content="{Binding SaveLabel}" HorizontalAlignment="Left" Click="Save_Click" Background="{DynamicResource AccentBrush}"/>
-      <TextBlock Text="{Binding Status}" Foreground="{DynamicResource SecondaryText}" Margin="0,10,0,0"/>
-     </StackPanel>
-    </Border>
-   </StackPanel>
-  </ScrollViewer>
-  <ScrollViewer x:Name="WindowsErrorsPanel" Grid.Column="2" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-   <StackPanel>
-    <TextBlock Text="{Binding WindowsErrorsTitle}" FontSize="28" FontWeight="SemiBold" Margin="0,4,0,10"/>
-    <Border Style="{StaticResource GlassPanel}" Margin="0,0,0,16">
-     <StackPanel>
-      <TextBlock Text="{Binding WindowsEventsDescription}" Foreground="{DynamicResource SecondaryText}" Margin="0,0,0,10"/>
-      <Button Content="{Binding WindowsEventsScanLabel}" HorizontalAlignment="Left" Click="AnalyzeWindowsEvents_Click" Background="{DynamicResource AccentBrush}"/>
-      <TextBlock Text="{Binding WindowsEventsEmptyLabel}" Foreground="{DynamicResource SecondaryText}" Margin="0,12,0,0"/>
-      <ItemsControl ItemsSource="{Binding WindowsEvents}" Margin="0,10,0,0">
-       <ItemsControl.ItemTemplate><DataTemplate>
-        <Border Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1" CornerRadius="12" Padding="14" Margin="0,5">
-         <StackPanel>
-          <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-           <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="15"/>
-           <TextBlock Grid.Column="1" Text="{Binding TimeLabel}" Foreground="{DynamicResource SecondaryText}" FontSize="11"/>
-          </Grid>
-          <TextBlock Text="{Binding EventLabel}" Foreground="{DynamicResource AccentBrush}" FontSize="11" Margin="0,5,0,0"/>
-          <TextBlock Text="{Binding Explanation}" Foreground="{DynamicResource SecondaryText}" Margin="0,7,0,0"/>
-          <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Margin="0,8,0,0" FontSize="11"/>
-         </StackPanel>
-        </Border>
-       </DataTemplate></ItemsControl.ItemTemplate>
-      </ItemsControl>
-      <TextBlock Text="{Binding WindowsEventsDisclaimer}" Foreground="{DynamicResource SecondaryText}" FontSize="11" Margin="0,12,0,0"/>
       <TextBlock Text="{Binding Status}" Foreground="{DynamicResource SecondaryText}" Margin="0,10,0,0"/>
      </StackPanel>
     </Border>
