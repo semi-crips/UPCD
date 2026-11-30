@@ -50,7 +50,7 @@ public sealed class PcHealthAssessmentServiceTests
     [Fact]
     public void RepeatedEventsHaveCappedPenalty()
     {
-        var few = PcHealthAssessmentService.Evaluate([Event("Высокая", 3)], true, false);
+        var few = PcHealthAssessmentService.Evaluate([Event("Высокая", 2)], true, false);
         var many = PcHealthAssessmentService.Evaluate([Event("Высокая", 100)], true, false);
 
         Assert.True(many.Score >= 0);
