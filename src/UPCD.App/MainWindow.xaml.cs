@@ -103,17 +103,26 @@ public partial class MainWindow : Window
         if (sender is Button { Tag: string section })
         {
             _vm.SelectedSection = section;
+            var isWindowsErrors = string.Equals(section, _vm.IsEnglish ? "Windows errors" : "Ошибки Windows", StringComparison.Ordinal);
+            MainContent.Visibility = isWindowsErrors ? Visibility.Collapsed : Visibility.Visible;
+            WindowsErrorsPanel.Visibility = isWindowsErrors ? Visibility.Visible : Visibility.Collapsed;
             if (string.Equals(section, _vm.IsEnglish ? "Feedback" : "Обратная связь", StringComparison.Ordinal))
             {
                 OpenExternalLink(FeedbackUrl);
                 return;
             }
 
-            _vm.Status = _vm.IsEnglish
-                ? $"The {section} module is planned; this preview does not perform hardware operations."
-                : $"Модуль «{section}» запланирован; эта версия пока не выполняет операции с оборудованием.";
+            if (!isWindowsErrors)
+            {
+                _vm.Status = _vm.IsEnglish
+                    ? $"The {section} module is planned; this preview does not perform hardware operations."
+                    : $"Модуль «{section}» запланирован; эта версия пока не выполняет операции с оборудованием.";
+            }
         }
     }
+
+    private async void AnalyzeWindowsEvents_Click(object sender, RoutedEventArgs e) =>
+        await _vm.AnalyzeWindowsEventsAsync();
 
     private async void Scan_Click(object sender, RoutedEventArgs e)
     {
