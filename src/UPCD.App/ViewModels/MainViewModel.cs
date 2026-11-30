@@ -25,6 +25,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public ObservableCollection<HardwareItem> HardwareItems { get; } = [];
     public ObservableCollection<WindowsEventItem> WindowsEvents { get; } = [];
+    public ObservableCollection<WindowsEventCorrelation> WindowsCorrelations { get; } = [];
     public bool IsReadingWindowsEvents { get => _isReadingWindowsEvents; private set { if (_isReadingWindowsEvents == value) return; _isReadingWindowsEvents = value; OnPropertyChanged(); OnPropertyChanged(nameof(WindowsEventsScanLabel)); } }
     // Labels for the Windows event log page follow the selected UI language.
     public string WindowsErrorsTitle => IsEnglish ? "Windows event log" : "Журнал событий Windows";
@@ -34,6 +35,13 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public string WindowsEventsDisclaimer => IsEnglish ? "Important: event records are evidence, not a confirmed diagnosis. Check the event time and details against the symptoms." : "Важно: записи журнала — это свидетельства, а не подтверждённый диагноз. Сопоставляйте время и подробности событий с симптомами.";
     public string WindowsRecommendationLabel => IsEnglish ? "What to check" : "Что проверить";
     public string WindowsSeverityLabel => IsEnglish ? "Priority" : "Важность";
+    public string WindowsCorrelationsTitle => IsEnglish ? "Possible event relationships" : "Возможные связи между событиями";
+    public string WindowsCorrelationsDescription => IsEnglish
+        ? "UPCD looks for events recorded close together, especially before an unexpected shutdown. Timing is a clue, not proof of cause."
+        : "ПК-Лекарь ищет события, зарегистрированные рядом по времени, особенно перед неожиданным выключением. Совпадение по времени — подсказка, а не доказательство причины.";
+    public string WindowsCorrelationsEmptyLabel => WindowsCorrelations.Count == 0
+        ? (IsEnglish ? "No notable time-based event patterns were found. This does not rule out a problem." : "Выраженных временных совпадений не найдено. Это не исключает наличие проблемы.")
+        : string.Empty;
     public bool IsScanning { get => _isScanning; private set { if (_isScanning == value) return; _isScanning = value; OnPropertyChanged(); OnPropertyChanged(nameof(ScanLabel)); } }
     public string HardwareSummary => HardwareItems.Count == 0 ? (IsEnglish ? "No inventory entries" : "Сведения об оборудовании не получены") : (IsEnglish ? $"Found {HardwareItems.Count} hardware and system entries" : $"Получено записей об оборудовании и системе: {HardwareItems.Count}");
     public string CpuSummary => GetCategorySummary("CPU");
@@ -166,13 +174,17 @@ public sealed class MainViewModel : INotifyPropertyChanged
         if (IsReadingWindowsEvents) return;
         IsReadingWindowsEvents = true;
         WindowsEvents.Clear();
+        WindowsCorrelations.Clear();
         OnPropertyChanged(nameof(WindowsEventsEmptyLabel));
+        OnPropertyChanged(nameof(WindowsCorrelationsEmptyLabel));
         Status = IsEnglish ? "Reading the Windows System event log…" : "Читаем системный журнал Windows…";
         try
         {
             var events = await _windowsEventLog.ReadRecentAsync(IsEnglish);
             foreach (var item in events) WindowsEvents.Add(item);
+            foreach (var finding in WindowsEventLogService.AnalyzeCorrelations(events, IsEnglish)) WindowsCorrelations.Add(finding);
             OnPropertyChanged(nameof(WindowsEventsEmptyLabel));
+            OnPropertyChanged(nameof(WindowsCorrelationsEmptyLabel));
             var totalOccurrences = events.Sum(item => item.Count);
             Status = totalOccurrences == 0
                 ? (IsEnglish ? "Analysis completed. No matching events were found." : "Анализ завершён. Подходящих событий не найдено.")
@@ -239,7 +251,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         foreach (var property in new[]
         {
-            nameof(Navigation), nameof(IsEnglish), nameof(WindowsErrorsTitle), nameof(WindowsEventsScanLabel), nameof(WindowsEventsDescription), nameof(WindowsEventsEmptyLabel), nameof(WindowsEventsDisclaimer), nameof(WindowsRecommendationLabel), nameof(WindowsSeverityLabel), nameof(UpdateStatus), nameof(UpdateOptionsEnabled), nameof(HardwareSummary), nameof(CpuSummary), nameof(GpuSummary), nameof(MemorySummary), nameof(WelcomeLabel),
+            nameof(Navigation), nameof(IsEnglish), nameof(WindowsErrorsTitle), nameof(WindowsEventsScanLabel), nameof(WindowsEventsDescription), nameof(WindowsEventsEmptyLabel), nameof(WindowsEventsDisclaimer), nameof(WindowsRecommendationLabel), nameof(WindowsSeverityLabel), nameof(WindowsCorrelationsTitle), nameof(WindowsCorrelationsDescription), nameof(WindowsCorrelationsEmptyLabel), nameof(UpdateStatus), nameof(UpdateOptionsEnabled), nameof(HardwareSummary), nameof(CpuSummary), nameof(GpuSummary), nameof(MemorySummary), nameof(WelcomeLabel),
             nameof(StatusLabel), nameof(ScanLabel), nameof(SettingsHint), nameof(SettingsLabel),
             nameof(LanguageLabel), nameof(ThemeLabel), nameof(ModeLabel), nameof(AccentLabel),
             nameof(UpdatesLabel), nameof(AutoCheckLabel), nameof(WifiDownloadLabel),
