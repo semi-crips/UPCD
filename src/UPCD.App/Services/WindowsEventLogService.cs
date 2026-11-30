@@ -13,21 +13,40 @@ public sealed class WindowsEventLogService
 
     private static IReadOnlyList<WindowsEventItem> ReadRecent(CancellationToken cancellationToken)
     {
-        const string xpath = "*[System[(Level=1 or Level=2 or Level=3) and TimeCreated[timediff(@SystemTime) <= 604800000]]]";
-        var query = new EventLogQuery("System", PathType.LogName, xpath) { ReverseDirection = true, TolerateQueryErrors = true };
+        // Keep the native Event Log query simple. Date filtering is performed in managed
+        // code to avoid provider-specific XPath/timediff parsing differences.
+        const string xpath = "*[System[(Level=1 or Level=2 or Level=3)]]";
+        var query = new EventLogQuery("System", PathType.LogName, xpath)
+        {
+            ReverseDirection = true,
+            TolerateQueryErrors = true
+        };
+
         using var reader = new EventLogReader(query);
         var results = new List<WindowsEventItem>();
+        var cutoff = DateTime.Now.AddDays(-7);
+
         for (var index = 0; index < MaximumRecordsToInspect; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             using var record = reader.ReadEvent();
             if (record is null) break;
+
+            var eventTime = record.TimeCreated?.ToLocalTime() ?? DateTime.MinValue;
+            if (eventTime != DateTime.MinValue && eventTime < cutoff)
+                break;
+
             var provider = record.ProviderName ?? "Windows";
             var classification = Classify(provider, record.Id, record.Level ?? 0);
             results.Add(new WindowsEventItem(
-                record.TimeCreated?.ToLocalTime() ?? DateTime.MinValue,
-                record.LevelDisplayName ?? "Unknown", provider, record.Id,
-                SafeFormat(record), classification.Title, classification.Explanation, classification.Category));
+                eventTime,
+                record.LevelDisplayName ?? "Unknown",
+                provider,
+                record.Id,
+                SafeFormat(record),
+                classification.Title,
+                classification.Explanation,
+                classification.Category));
         }
 
         return GroupEvents(results).Take(MaximumEvents).ToArray();
