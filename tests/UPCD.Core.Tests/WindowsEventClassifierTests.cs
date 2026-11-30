@@ -23,6 +23,24 @@ public sealed class WindowsEventClassifierTests
         Assert.False(string.IsNullOrWhiteSpace(result.Severity));
     }
 
+    [Theory]
+    [InlineData("BugCheck", 1001, "Crash", "Blue screen report (BSOD)")]
+    [InlineData("Service Control Manager", 7031, "Service", "A Windows service terminated unexpectedly")]
+    [InlineData("DistributedCOM", 10016, "Windows", "DistributedCOM warning")]
+    [InlineData("Microsoft-Windows-Resource-Exhaustion-Detector", 2004, "Memory", "System resource or memory exhaustion")]
+    [InlineData("Microsoft-Windows-Kernel-PnP", 219, "Device", "A device driver failed to load")]
+    [InlineData("Microsoft-Windows-FilterManager", 11, "Driver", "Windows file-system filter event")]
+    public void CommonWindowsEvents_GetSpecificCautiousGuidance(string provider, int id, string category, string englishTitle)
+    {
+        var result = WindowsEventLogService.Classify(provider, id, 2, true);
+
+        Assert.Equal(category, result.Category);
+        Assert.Equal(englishTitle, result.Title);
+        Assert.False(string.IsNullOrWhiteSpace(result.Explanation));
+        Assert.False(string.IsNullOrWhiteSpace(result.Recommendation));
+        Assert.False(string.IsNullOrWhiteSpace(result.Severity));
+    }
+
     [Fact]
     public void UnknownError_UsesGenericClassification()
     {
