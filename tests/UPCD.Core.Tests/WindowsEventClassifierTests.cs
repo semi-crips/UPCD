@@ -19,6 +19,8 @@ public sealed class WindowsEventClassifierTests
         var result = WindowsEventLogService.Classify(provider, id, 2);
         Assert.Equal(expectedCategory, result.Category);
         Assert.False(string.IsNullOrWhiteSpace(result.Explanation));
+        Assert.False(string.IsNullOrWhiteSpace(result.Recommendation));
+        Assert.False(string.IsNullOrWhiteSpace(result.Severity));
     }
 
     [Fact]
@@ -26,8 +28,19 @@ public sealed class WindowsEventClassifierTests
     {
         var result = WindowsEventLogService.Classify("SomeProvider", 9999, 2);
         Assert.Equal("Error", result.Category);
-        Assert.Contains("may be isolated", result.Explanation);
+        Assert.Contains("может быть единичной", result.Explanation);
+        Assert.Contains("ID", result.Recommendation);
     }
+
+    [Fact]
+    public void EnglishClassification_ReturnsEnglishGuidance()
+    {
+        var result = WindowsEventLogService.Classify("Microsoft-Windows-Kernel-Power", 41, 2, true);
+        Assert.Equal("Unexpected shutdown", result.Title);
+        Assert.Equal("High", result.Severity);
+        Assert.Contains("PSU fault", result.Recommendation);
+    }
+
     [Fact]
     public void RepeatedEvents_AreGroupedAndAllDetailsArePreserved()
     {
@@ -56,5 +69,4 @@ public sealed class WindowsEventClassifierTests
 
         Assert.Equal(2, grouped.Count);
     }
-
 }
