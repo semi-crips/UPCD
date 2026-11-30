@@ -87,6 +87,101 @@ public sealed class WindowsEventLogService
         catch { return "The event description is unavailable on this system. Provider and event ID are still available."; }
     }
 
+    public static IReadOnlyList<WindowsEventCorrelation> AnalyzeCorrelations(
+        IEnumerable<WindowsEventItem> events, bool isEnglish = false)
+    {
+        string S(string ru, string en) => isEnglish ? en : ru;
+        var records = events
+            .SelectMany(item => item.Occurrences.Select(occurrence => new
+            {
+                Item = item,
+                occurrence.Time
+            }))
+            .Where(x => x.Time != DateTime.MinValue)
+            .OrderBy(x => x.Time)
+            .ToArray();
+
+        static bool IsShutdown(dynamic entry) =>
+            entry.Item.Category == "Power" && entry.Item.EventId is 41 or 6008;
+
+        var findings = new List<WindowsEventCorrelation>();
+        var shutdownMarkers = records.Where(IsShutdown).ToArray();
+        DateTime? lastMarker = null;
+
+        foreach (var marker in shutdownMarkers)
+        {
+            if (lastMarker.HasValue && marker.Time - lastMarker.Value < TimeSpan.FromMinutes(10))
+                continue;
+            lastMarker = marker.Time;
+
+            var related = records
+                .Where(x => !IsShutdown(x) &&
+                    x.Time >= marker.Time.AddMinutes(-15) &&
+                    x.Time <= marker.Time &&
+                    x.Item.Category is "Hardware" or "Graphics" or "Storage" or "Memory" or "Device")
+                .ToArray();
+
+            if (related.Length == 0)
+                continue;
+
+            var hasWhea = related.Any(x => x.Item.Category == "Hardware");
+            var hasGraphics = related.Any(x => x.Item.Category == "Graphics");
+            var hasStorage = related.Any(x => x.Item.Category == "Storage");
+            var hasMemory = related.Any(x => x.Item.Category == "Memory");
+            var title = hasWhea && hasGraphics
+                ? S("WHEA и видеоподсистема отмечены перед выключением", "WHEA and graphics events appeared before shutdown")
+                : hasWhea
+                    ? S("Аппаратное событие перед неожиданным выключением", "Hardware event before an unexpected shutdown")
+                    : hasGraphics
+                        ? S("Событие видеоподсистемы перед выключением", "Graphics event before shutdown")
+                        : hasStorage
+                            ? S("Событие накопителя перед выключением", "Storage event before shutdown")
+                            : hasMemory
+                                ? S("Событие нехватки памяти перед выключением", "Memory-related event before shutdown")
+                                : S("Системные события перед выключением", "System events before shutdown");
+
+            var explanation = S(
+                $"За 15 минут до записи о неожиданном выключении обнаружено связанных событий: {related.Length}. Совпадение по времени помогает сузить поиск, но не доказывает причинную связь.",
+                $"{related.Length} related event(s) were recorded within 15 minutes before the unexpected-shutdown entry. The timing helps narrow the investigation but does not prove causation.");
+
+            var checks = new List<string>();
+            if (hasWhea) checks.Add(S("откройте подробности WHEA (Error Source и Component)", "inspect WHEA details (Error Source and Component)"));
+            if (hasGraphics) checks.Add(S("сопоставьте видеособытия с зависаниями и вылетами игр", "correlate graphics events with freezes and game crashes"));
+            if (hasStorage) checks.Add(S("сделайте резервную копию и проверьте состояние накопителя", "back up important data and check drive health"));
+            if (hasMemory) checks.Add(S("проверьте потребление памяти и файл подкачки", "check memory usage and the paging file"));
+            if (checks.Count == 0) checks.Add(S("изучите подробности событий и симптомы в это время", "inspect event details and symptoms at that time"));
+
+            findings.Add(new WindowsEventCorrelation(
+                title,
+                explanation,
+                S("Что проверить: ", "What to check: ") + string.Join("; ", checks) + ". " +
+                    S("Не считайте Kernel-Power 41 доказательством неисправности блока питания.", "Do not treat Kernel-Power 41 as proof of a faulty power supply."),
+                marker.Time.ToString("yyyy-MM-dd HH:mm:ss"),
+                string.Join(" · ", related.Select(x => x.Item.Provider + " · ID " + x.Item.EventId).Distinct().Take(5))));
+        }
+
+        // Also surface a close WHEA + graphics pair when no shutdown marker exists.
+        if (findings.Count == 0)
+        {
+            var pair = records.FirstOrDefault(x => x.Item.Category == "Hardware" &&
+                records.Any(y => y.Item.Category == "Graphics" &&
+                    Math.Abs((y.Time - x.Time).TotalMinutes) <= 10));
+            if (pair is not null)
+            {
+                var graphics = records.First(y => y.Item.Category == "Graphics" &&
+                    Math.Abs((y.Time - pair.Time).TotalMinutes) <= 10);
+                findings.Add(new WindowsEventCorrelation(
+                    S("WHEA и видеоподсистема зарегистрировали события рядом по времени", "WHEA and graphics events occurred close together"),
+                    S("Аппаратное и графическое события произошли в пределах 10 минут. Это временная связь, а не подтверждение общей причины или неисправности GPU.", "Hardware and graphics events occurred within 10 minutes. This is a timing correlation, not proof of a shared cause or a faulty GPU."),
+                    S("Сравните подробности обеих записей и проверьте, совпадает ли время с зависанием или вылетом. Не меняйте напряжения и не заменяйте компоненты только на основании этой пары событий.", "Compare both event details and check whether their timestamps match a freeze or crash. Do not change voltages or replace components based only on this pair."),
+                    pair.Time.ToString("yyyy-MM-dd HH:mm:ss"),
+                    pair.Item.Provider + " · ID " + pair.Item.EventId + " · " + graphics.Item.Provider + " · ID " + graphics.Item.EventId));
+            }
+        }
+
+        return findings.OrderByDescending(x => x.TimeLabel, StringComparer.Ordinal).Take(5).ToArray();
+    }
+
     public static (string Category, string Title, string Explanation, string Severity, string Recommendation) Classify(
         string provider, int id, byte level, bool isEnglish = false)
     {
