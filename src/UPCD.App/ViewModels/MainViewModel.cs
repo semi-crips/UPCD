@@ -17,6 +17,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private bool _isReadingWindowsEvents;
     private bool _isScanning;
     private bool _hasScannedHardware;
+    private bool _hasAnalyzedWindowsEvents;
     private AppSettings _settings = new();
     private string _selectedSection = "Главная";
     private string _status = "";
@@ -26,6 +27,19 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public ObservableCollection<HardwareItem> HardwareItems { get; } = [];
     public ObservableCollection<WindowsEventItem> WindowsEvents { get; } = [];
     public ObservableCollection<WindowsEventCorrelation> WindowsCorrelations { get; } = [];
+    public ObservableCollection<PcHealthFinding> HealthFindings { get; } = [];
+    public PcHealthAssessment? HealthAssessment { get; private set; }
+    public string HealthTitle => IsEnglish ? "PC health assessment" : "Оценка состояния ПК";
+    public string HealthDescription => IsEnglish ? "A cautious overview based on collected Windows events. Run the event analysis to calculate the indicator." : "Осторожная оценка по собранным событиям Windows. Запустите анализ журнала, чтобы рассчитать показатель.";
+    public string HealthAnalyzeLabel => IsEnglish ? "Analyze Windows events" : "Анализировать события Windows";
+    public string HealthScoreLabel => HealthAssessment?.Score is int score ? $"{score}/100" : "—";
+    public string HealthStatusLabel => HealthAssessment?.Status ?? (IsEnglish ? "Insufficient data" : "Недостаточно данных");
+    public string HealthSummaryLabel => HealthAssessment?.Summary ?? (IsEnglish ? "No assessment has been calculated yet." : "Оценка ещё не рассчитана.");
+    public string HealthCoverageLabel => HealthAssessment?.Coverage ?? (IsEnglish ? "No data collected yet." : "Данные ещё не собраны.");
+    public string HealthDisclaimerLabel => HealthAssessment?.Disclaimer ?? (IsEnglish ? "This is not a full hardware diagnosis." : "Это не полная аппаратная диагностика.");
+    public string HealthFindingsTitle => IsEnglish ? "Priorities to check" : "Что проверить в первую очередь";
+    public string HealthNoFindingsLabel => HealthAssessment is { Findings.Count: 0 } ? (IsEnglish ? "No notable event indicators were found in the analyzed period." : "За анализируемый период выраженных событийных признаков не найдено.") : string.Empty;
+    public string HealthScoreCaption => IsEnglish ? "Event-based indicator" : "Индикатор по событиям";
     public bool IsReadingWindowsEvents { get => _isReadingWindowsEvents; private set { if (_isReadingWindowsEvents == value) return; _isReadingWindowsEvents = value; OnPropertyChanged(); OnPropertyChanged(nameof(WindowsEventsScanLabel)); } }
     // Labels for the Windows event log page follow the selected UI language.
     public string WindowsErrorsTitle => IsEnglish ? "Windows event log" : "Журнал событий Windows";
@@ -106,8 +120,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
     }
 
     public string[] Navigation => IsEnglish
-        ? ["Home", "Hardware", "Diagnostics", "Monitoring", "Windows errors", "BIOS guide", "History", "Settings", "Feedback"]
-        : ["Главная", "Комплектующие", "Диагностика", "Мониторинг", "Ошибки Windows", "Помощь с BIOS", "История", "Настройки", "Обратная связь"];
+        ? ["Home", "PC health", "Hardware", "Diagnostics", "Monitoring", "Windows errors", "BIOS guide", "History", "Settings", "Feedback"]
+        : ["Главная", "Оценка ПК", "Комплектующие", "Диагностика", "Мониторинг", "Ошибки Windows", "Помощь с BIOS", "История", "Настройки", "Обратная связь"];
 
     public string[] AccentOptions => ["#398BFA", "#9567E8", "#32B889", "#E45D70", "#E6A548", "#35BBD0", "#DC78A8", "#D9E0EA"];
     public string Subtitle => "Diagnose. Understand. Repair.";
@@ -151,6 +165,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             var found = await _hardwareInventory.ScanAsync();
             foreach (var item in found) HardwareItems.Add(item);
             _hasScannedHardware = true;
+            UpdateHealthAssessment();
             OnPropertyChanged(nameof(CpuSummary));
             OnPropertyChanged(nameof(GpuSummary));
             OnPropertyChanged(nameof(MemorySummary));
@@ -176,6 +191,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         IsReadingWindowsEvents = true;
         WindowsEvents.Clear();
         WindowsCorrelations.Clear();
+        _hasAnalyzedWindowsEvents = false;
+        UpdateHealthAssessment();
         OnPropertyChanged(nameof(WindowsEventsEmptyLabel));
         OnPropertyChanged(nameof(WindowsCorrelationsEmptyLabel));
         Status = IsEnglish ? "Reading the Windows System event log…" : "Читаем системный журнал Windows…";
@@ -184,6 +201,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
             var events = await _windowsEventLog.ReadRecentAsync(IsEnglish);
             foreach (var item in events) WindowsEvents.Add(item);
             foreach (var finding in WindowsEventLogService.AnalyzeCorrelations(events, IsEnglish)) WindowsCorrelations.Add(finding);
+            _hasAnalyzedWindowsEvents = true;
+            UpdateHealthAssessment();
             OnPropertyChanged(nameof(WindowsEventsEmptyLabel));
             OnPropertyChanged(nameof(WindowsCorrelationsEmptyLabel));
             var totalOccurrences = events.Sum(item => item.Count);
@@ -195,13 +214,34 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
         catch (UnauthorizedAccessException)
         {
+            _hasAnalyzedWindowsEvents = false;
+            UpdateHealthAssessment();
             Status = IsEnglish ? "Access to the Windows event log was denied. Check your account permissions." : "Нет доступа к системному журналу Windows. Проверьте права учётной записи.";
         }
         catch (Exception ex)
         {
+            _hasAnalyzedWindowsEvents = false;
+            UpdateHealthAssessment();
             Status = (IsEnglish ? "Could not read the Windows event log: " : "Не удалось прочитать системный журнал Windows: ") + ex.Message;
         }
         finally { IsReadingWindowsEvents = false; }
+    }
+
+    private void UpdateHealthAssessment()
+    {
+        HealthAssessment = PcHealthAssessmentService.Evaluate(
+            WindowsEvents, _hasAnalyzedWindowsEvents, _hasScannedHardware, IsEnglish);
+        HealthFindings.Clear();
+        foreach (var finding in HealthAssessment.Findings)
+            HealthFindings.Add(finding);
+
+        OnPropertyChanged(nameof(HealthAssessment));
+        OnPropertyChanged(nameof(HealthScoreLabel));
+        OnPropertyChanged(nameof(HealthStatusLabel));
+        OnPropertyChanged(nameof(HealthSummaryLabel));
+        OnPropertyChanged(nameof(HealthCoverageLabel));
+        OnPropertyChanged(nameof(HealthDisclaimerLabel));
+        OnPropertyChanged(nameof(HealthNoFindingsLabel));
     }
 
     public async Task SaveSettingsAsync()
@@ -255,8 +295,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
             nameof(Navigation), nameof(IsEnglish), nameof(WindowsErrorsTitle), nameof(WindowsEventsScanLabel), nameof(WindowsEventsDescription), nameof(WindowsEventsEmptyLabel), nameof(WindowsEventsDisclaimer), nameof(WindowsRecommendationLabel), nameof(WindowsSeverityLabel), nameof(WindowsCorrelationsTitle), nameof(WindowsCorrelationsDescription), nameof(WindowsCorrelationsEmptyLabel), nameof(UpdateStatus), nameof(UpdateOptionsEnabled), nameof(HardwareSummary), nameof(CpuSummary), nameof(GpuSummary), nameof(MemorySummary), nameof(WelcomeLabel),
             nameof(StatusLabel), nameof(ScanLabel), nameof(SettingsHint), nameof(SettingsLabel),
             nameof(LanguageLabel), nameof(ThemeLabel), nameof(ModeLabel), nameof(AccentLabel),
-            nameof(UpdatesLabel), nameof(AutoCheckLabel), nameof(WifiDownloadLabel),
-            nameof(NotifyUpdatesLabel), nameof(ConfirmInstallLabel), nameof(SaveLabel)
+            nameof(UpdatesLabel), nameof(AutoCheckLabel), nameof(WifiDownloadLabel), nameof(HealthTitle), nameof(HealthDescription), nameof(HealthAnalyzeLabel), nameof(HealthStatusLabel), nameof(HealthSummaryLabel), nameof(HealthCoverageLabel), nameof(HealthDisclaimerLabel), nameof(HealthFindingsTitle), nameof(HealthNoFindingsLabel), nameof(HealthScoreCaption),
+            nameof(NotifyUpdatesLabel), nameof(ConfirmInstallLabel), nameof(SaveLabel), nameof(HealthScoreLabel)
         })
             OnPropertyChanged(property);
     }
