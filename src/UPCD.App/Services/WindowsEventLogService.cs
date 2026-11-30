@@ -92,6 +92,51 @@ public sealed class WindowsEventLogService
     {
         string S(string ru, string en) => isEnglish ? en : ru;
 
+        if ((provider.Equals("BugCheck", StringComparison.OrdinalIgnoreCase) && id == 1001) ||
+            (provider.Equals("Microsoft-Windows-WER-SystemErrorReporting", StringComparison.OrdinalIgnoreCase) && id == 1001))
+            return (
+                "Crash",
+                S("Отчёт о синем экране (BSOD)", "Blue screen report (BSOD)"),
+                S("Windows зарегистрировала сведения о системном сбое. Эта запись обычно появляется после перезагрузки и помогает найти код остановки; она не является первопричиной сама по себе.", "Windows recorded details about a system crash. This event usually appears after the restart and can help identify the stop code; it is not the root cause by itself."),
+                S("Высокая", "High"),
+                S("Откройте подробности и найдите код проверки ошибки (BugcheckCode). Проверьте файл дампа в C:\\Windows\\Minidump, если он создан, и сопоставьте время с WHEA, видеодрайвером и накопителями. Не переустанавливайте Windows только из-за этой записи.", "Open the event details and note the bug check code. Check C:\\Windows\\Minidump if a dump was created, then correlate the time with WHEA, graphics-driver and storage events. Do not reinstall Windows based on this event alone."));
+        if (provider.Equals("Service Control Manager", StringComparison.OrdinalIgnoreCase) && id is 7031 or 7034)
+            return (
+                "Service",
+                S("Служба Windows неожиданно завершилась", "A Windows service terminated unexpectedly"),
+                S("Служба завершилась аварийно или была остановлена неожиданно. Это может затронуть отдельную функцию программы или Windows, но не обязательно указывает на проблему оборудования.", "A service stopped unexpectedly. This may affect a specific app or Windows feature, but does not necessarily indicate a hardware problem."),
+                S("Средняя", "Medium"),
+                S("В подробностях найдите имя службы и проверьте, повторяется ли событие. Если не работает связанная программа или функция, обновите её либо проверьте журналы самой программы. Не отключайте службу наугад.", "Find the service name in the event details and check whether it repeats. If a related app or feature is malfunctioning, update it or inspect that app's logs. Do not disable services at random."));
+        if (provider.Contains("DistributedCOM", StringComparison.OrdinalIgnoreCase) && id == 10016)
+            return (
+                "Windows",
+                S("Предупреждение DistributedCOM", "DistributedCOM warning"),
+                S("Событие 10016 часто связано с ограничениями разрешений DCOM и само по себе обычно не доказывает неисправность или причину сбоев.", "Event 10016 is often related to DCOM permission restrictions and by itself usually does not prove a fault or explain crashes."),
+                S("Низкая", "Low"),
+                S("Если Windows и приложения работают нормально, обычно ничего менять не требуется. Не исправляйте это событие изменением разрешений или реестра по случайным инструкциям. Разбирайте его только при совпадающем сбое конкретной функции.", "If Windows and apps work normally, no action is usually needed. Do not change permissions or the registry using random guides. Investigate only if a specific feature fails at the same time."));
+        if ((provider.Contains("Resource-Exhaustion-Detector", StringComparison.OrdinalIgnoreCase) && id == 2004) ||
+            (provider.Contains("Resource Exhaustion", StringComparison.OrdinalIgnoreCase) && id == 2004))
+            return (
+                "Memory",
+                S("Нехватка системных ресурсов или памяти", "System resource or memory exhaustion"),
+                S("Windows зарегистрировала ситуацию, когда приложениям не хватало доступной виртуальной памяти или системных ресурсов. Важно проверить, какие процессы и в какой момент потребляли память.", "Windows recorded a situation where apps could not obtain enough virtual memory or system resources. Check which processes were using memory at that time."),
+                S("Высокая", "High"),
+                S("Откройте подробности события и посмотрите список процессов. При повторении проверьте Диспетчер задач во время нагрузки, объём потребления памяти и файл подкачки. Не отключайте файл подкачки для устранения этой ошибки.", "Open the event details and inspect the process list. If it repeats, check Task Manager during the workload, memory usage and the paging file. Do not disable the paging file to address this event."));
+        if (provider.Contains("Kernel-PnP", StringComparison.OrdinalIgnoreCase) && id == 219)
+            return (
+                "Device",
+                S("Не удалось загрузить драйвер устройства", "A device driver failed to load"),
+                S("Windows сообщила, что драйвер конкретного устройства не был загружен. Иногда это происходит с необязательными или временно отсутствующими устройствами и не всегда заметно пользователю.", "Windows reported that a driver for a device did not load. This can happen with optional or temporarily absent devices and is not always user-visible."),
+                S("Средняя", "Medium"),
+                S("В подробностях найдите имя службы драйвера и сведения об устройстве. Если устройство не работает, подключите его заново и установите драйвер с сайта производителя ПК или устройства. Если симптомов нет, не удаляйте драйверы наугад.", "Find the driver service name and device details in the event. If the device does not work, reconnect it and install the driver from the PC or device manufacturer's website. If there are no symptoms, do not remove drivers at random."));
+        if (provider.Contains("FilterManager", StringComparison.OrdinalIgnoreCase) && id == 11)
+            return (
+                "Driver",
+                S("Событие файлового фильтра Windows", "Windows file-system filter event"),
+                S("FilterManager взаимодействует с драйверами-фильтрами файловой системы, например антивирусами и средствами резервного копирования. По одному ID 11 нельзя определить, является ли запись проблемой.", "FilterManager interacts with file-system filter drivers, such as antivirus and backup tools. Event ID 11 alone is not enough to determine whether this is a problem."),
+                S("Низкая", "Low"),
+                S("Проверьте текст события и имя драйвера-фильтра. Если нет ошибок доступа к файлам, зависаний или проблем с конкретной программой, не удаляйте фильтр и не меняйте реестр. При наличии симптомов обновите соответствующую программу.", "Check the event text and filter-driver name. If there are no file-access errors, freezes or issues with a specific app, do not remove the filter or edit the registry. If symptoms occur, update the related app."));
+
         if ((provider.Equals("Microsoft-Windows-Kernel-Power", StringComparison.OrdinalIgnoreCase) && id == 41) ||
             (provider.Equals("EventLog", StringComparison.OrdinalIgnoreCase) && id == 6008))
             return (
