@@ -32,6 +32,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public string WindowsEventsDescription => IsEnglish ? "Reads the Windows System event log for the last 7 days. Critical events, errors and warnings are shown; matching repeats are grouped. No system settings or logs are changed." : "Читает системный журнал Windows за последние 7 дней. Критические события, ошибки и предупреждения группируются по источнику и ID. Настройки и журналы не изменяются.";
     public string WindowsEventsEmptyLabel => WindowsEvents.Count > 0 ? string.Empty : (IsEnglish ? "No matching events found in the last 7 days. This does not guarantee that the system has no issues." : "Подходящих событий за последние 7 дней не найдено. Это не гарантирует отсутствие проблем в системе.");
     public string WindowsEventsDisclaimer => IsEnglish ? "Important: event records are evidence, not a confirmed diagnosis. Check the event time and details against the symptoms." : "Важно: записи журнала — это свидетельства, а не подтверждённый диагноз. Сопоставляйте время и подробности событий с симптомами.";
+    public string WindowsRecommendationLabel => IsEnglish ? "What to check" : "Что проверить";
+    public string WindowsSeverityLabel => IsEnglish ? "Priority" : "Важность";
     public bool IsScanning { get => _isScanning; private set { if (_isScanning == value) return; _isScanning = value; OnPropertyChanged(); OnPropertyChanged(nameof(ScanLabel)); } }
     public string HardwareSummary => HardwareItems.Count == 0 ? (IsEnglish ? "No inventory entries" : "Сведения об оборудовании не получены") : (IsEnglish ? $"Found {HardwareItems.Count} hardware and system entries" : $"Получено записей об оборудовании и системе: {HardwareItems.Count}");
     public string CpuSummary => GetCategorySummary("CPU");
@@ -168,7 +170,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         Status = IsEnglish ? "Reading the Windows System event log…" : "Читаем системный журнал Windows…";
         try
         {
-            var events = await _windowsEventLog.ReadRecentAsync();
+            var events = await _windowsEventLog.ReadRecentAsync(IsEnglish);
             foreach (var item in events) WindowsEvents.Add(item);
             OnPropertyChanged(nameof(WindowsEventsEmptyLabel));
             var totalOccurrences = events.Sum(item => item.Count);
@@ -237,7 +239,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         foreach (var property in new[]
         {
-            nameof(Navigation), nameof(IsEnglish), nameof(WindowsErrorsTitle), nameof(WindowsEventsScanLabel), nameof(WindowsEventsDescription), nameof(WindowsEventsEmptyLabel), nameof(WindowsEventsDisclaimer), nameof(UpdateStatus), nameof(UpdateOptionsEnabled), nameof(HardwareSummary), nameof(CpuSummary), nameof(GpuSummary), nameof(MemorySummary), nameof(WelcomeLabel),
+            nameof(Navigation), nameof(IsEnglish), nameof(WindowsErrorsTitle), nameof(WindowsEventsScanLabel), nameof(WindowsEventsDescription), nameof(WindowsEventsEmptyLabel), nameof(WindowsEventsDisclaimer), nameof(WindowsRecommendationLabel), nameof(WindowsSeverityLabel), nameof(UpdateStatus), nameof(UpdateOptionsEnabled), nameof(HardwareSummary), nameof(CpuSummary), nameof(GpuSummary), nameof(MemorySummary), nameof(WelcomeLabel),
             nameof(StatusLabel), nameof(ScanLabel), nameof(SettingsHint), nameof(SettingsLabel),
             nameof(LanguageLabel), nameof(ThemeLabel), nameof(ModeLabel), nameof(AccentLabel),
             nameof(UpdatesLabel), nameof(AutoCheckLabel), nameof(WifiDownloadLabel),
