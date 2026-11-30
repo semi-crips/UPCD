@@ -78,6 +78,52 @@ public sealed class WindowsEventClassifierTests
     }
 
     [Fact]
+    public void Correlation_FindsWheaBeforeUnexpectedShutdown_WithoutClaimingCausation()
+    {
+        var time = new DateTime(2026, 12, 1, 11, 0, 0);
+        var whea = new WindowsEventItem(time.AddMinutes(-4), "Error", "Microsoft-Windows-WHEA-Logger", 18,
+            "WHEA details", "Hardware error report", "Hardware event", "Hardware");
+        var shutdown = new WindowsEventItem(time, "Critical", "Microsoft-Windows-Kernel-Power", 41,
+            "Unexpected shutdown", "Unexpected shutdown", "Power event", "Power");
+
+        var findings = WindowsEventLogService.AnalyzeCorrelations([whea, shutdown]);
+
+        var finding = Assert.Single(findings);
+        Assert.Contains("Аппаратное событие", finding.Title);
+        Assert.Contains("не доказывает причинную связь", finding.Explanation);
+        Assert.Contains("WHEA", finding.Recommendation);
+    }
+
+    [Fact]
+    public void Correlation_IgnoresEventsOutsideTheTimeWindow()
+    {
+        var time = new DateTime(2026, 12, 1, 11, 0, 0);
+        var whea = new WindowsEventItem(time.AddHours(-2), "Error", "Microsoft-Windows-WHEA-Logger", 18,
+            "WHEA details", "Hardware error report", "Hardware event", "Hardware");
+        var shutdown = new WindowsEventItem(time, "Critical", "Microsoft-Windows-Kernel-Power", 41,
+            "Unexpected shutdown", "Unexpected shutdown", "Power event", "Power");
+
+        var findings = WindowsEventLogService.AnalyzeCorrelations([whea, shutdown]);
+
+        Assert.Empty(findings);
+    }
+
+    [Fact]
+    public void Correlation_FindsNearbyWheaAndGraphicsEventsWithoutShutdown()
+    {
+        var time = new DateTime(2026, 12, 1, 11, 0, 0);
+        var whea = new WindowsEventItem(time, "Error", "Microsoft-Windows-WHEA-Logger", 18,
+            "WHEA details", "Hardware error report", "Hardware event", "Hardware");
+        var graphics = new WindowsEventItem(time.AddMinutes(3), "Error", "nvlddmkm", 153,
+            "GPU event", "Graphics event", "Graphics event", "Graphics");
+
+        var finding = Assert.Single(WindowsEventLogService.AnalyzeCorrelations([whea, graphics], true));
+
+        Assert.Contains("WHEA", finding.Title);
+        Assert.Contains("not proof", finding.Explanation);
+    }
+
+    [Fact]
     public void DifferentEventIds_AreNotGroupedTogether()
     {
         var first = new WindowsEventItem(DateTime.Now, "Warning", "Provider", 11, "A", "Warning", "Explanation", "Warning");
