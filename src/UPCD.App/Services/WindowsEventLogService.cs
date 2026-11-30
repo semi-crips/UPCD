@@ -101,11 +101,11 @@ public sealed class WindowsEventLogService
             .OrderBy(x => x.Time)
             .ToArray();
 
-        static bool IsShutdown(dynamic entry) =>
-            entry.Item.Category == "Power" && entry.Item.EventId is 41 or 6008;
+        static bool IsShutdown(WindowsEventItem item) =>
+            item.Category == "Power" && item.EventId is 41 or 6008;
 
         var findings = new List<WindowsEventCorrelation>();
-        var shutdownMarkers = records.Where(IsShutdown).ToArray();
+        var shutdownMarkers = records.Where(x => IsShutdown(x.Item)).ToArray();
         DateTime? lastMarker = null;
 
         foreach (var marker in shutdownMarkers)
@@ -115,7 +115,7 @@ public sealed class WindowsEventLogService
             lastMarker = marker.Time;
 
             var related = records
-                .Where(x => !IsShutdown(x) &&
+                .Where(x => !IsShutdown(x.Item) &&
                     x.Time >= marker.Time.AddMinutes(-15) &&
                     x.Time <= marker.Time &&
                     x.Item.Category is "Hardware" or "Graphics" or "Storage" or "Memory" or "Device")
