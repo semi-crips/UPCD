@@ -11,4 +11,6 @@ public sealed record WindowsEventItem(DateTime Time, string Level, string Provid
     public int Count => Occurrences.Count;
     public string TimeLabel => Time == DateTime.MinValue ? "Time unavailable" : Time.ToString("yyyy-MM-dd HH:mm:ss");
     public string EventLabel => $"{Provider} · ID {EventId} · {Level}";
+    public string Severity { get; init; } = "Низкая";
+    public string Recommendation { get; init; } = "Сопоставьте событие со временем появления проблемы.";
 }
