@@ -26,6 +26,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public ObservableCollection<HardwareItem> HardwareItems { get; } = [];
     public ObservableCollection<WindowsEventItem> WindowsEvents { get; } = [];
     public bool IsReadingWindowsEvents { get => _isReadingWindowsEvents; private set { if (_isReadingWindowsEvents == value) return; _isReadingWindowsEvents = value; OnPropertyChanged(); OnPropertyChanged(nameof(WindowsEventsScanLabel)); } }
+    // Labels for the Windows event log page follow the selected UI language.
     public string WindowsErrorsTitle => IsEnglish ? "Windows event log" : "Журнал событий Windows";
     public string WindowsEventsScanLabel => IsReadingWindowsEvents ? (IsEnglish ? "Analyzing…" : "Анализ…") : (IsEnglish ? "Analyze last 7 days" : "Анализировать за 7 дней");
     public string WindowsEventsDescription => IsEnglish ? "Reads the Windows System event log for the last 7 days. Only critical events, errors and warnings are shown. No system settings or logs are changed." : "Читает системный журнал Windows за последние 7 дней. Показываются критические события, ошибки и предупреждения. Настройки и журналы не изменяются.";
