@@ -29,7 +29,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     // Labels for the Windows event log page follow the selected UI language.
     public string WindowsErrorsTitle => IsEnglish ? "Windows event log" : "Журнал событий Windows";
     public string WindowsEventsScanLabel => IsReadingWindowsEvents ? (IsEnglish ? "Analyzing…" : "Анализ…") : (IsEnglish ? "Analyze last 7 days" : "Анализировать за 7 дней");
-    public string WindowsEventsDescription => IsEnglish ? "Reads the Windows System event log for the last 7 days. Only critical events, errors and warnings are shown. No system settings or logs are changed." : "Читает системный журнал Windows за последние 7 дней. Показываются критические события, ошибки и предупреждения. Настройки и журналы не изменяются.";
+    public string WindowsEventsDescription => IsEnglish ? "Reads the Windows System event log for the last 7 days. Critical events, errors and warnings are shown; matching repeats are grouped. No system settings or logs are changed." : "Читает системный журнал Windows за последние 7 дней. Критические события, ошибки и предупреждения группируются по источнику и ID. Настройки и журналы не изменяются.";
     public string WindowsEventsEmptyLabel => WindowsEvents.Count > 0 ? string.Empty : (IsEnglish ? "No matching events found in the last 7 days. This does not guarantee that the system has no issues." : "Подходящих событий за последние 7 дней не найдено. Это не гарантирует отсутствие проблем в системе.");
     public string WindowsEventsDisclaimer => IsEnglish ? "Important: event records are evidence, not a confirmed diagnosis. Check the event time and details against the symptoms." : "Важно: записи журнала — это свидетельства, а не подтверждённый диагноз. Сопоставляйте время и подробности событий с симптомами.";
     public bool IsScanning { get => _isScanning; private set { if (_isScanning == value) return; _isScanning = value; OnPropertyChanged(); OnPropertyChanged(nameof(ScanLabel)); } }
@@ -171,9 +171,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
             var events = await _windowsEventLog.ReadRecentAsync();
             foreach (var item in events) WindowsEvents.Add(item);
             OnPropertyChanged(nameof(WindowsEventsEmptyLabel));
-            Status = events.Count == 0
+            var totalOccurrences = events.Sum(item => item.Count);
+            Status = totalOccurrences == 0
                 ? (IsEnglish ? "Analysis completed. No matching events were found." : "Анализ завершён. Подходящих событий не найдено.")
-                : (IsEnglish ? $"Analysis completed: {events.Count} event(s)." : $"Анализ завершён: событий найдено — {events.Count}.");
+                : (IsEnglish
+                    ? $"Analysis completed: {totalOccurrences} event(s) grouped into {events.Count} type(s)."
+                    : $"Анализ завершён: событий — {totalOccurrences}, групп — {events.Count}.");
         }
         catch (UnauthorizedAccessException)
         {

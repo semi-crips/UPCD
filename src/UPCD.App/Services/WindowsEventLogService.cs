@@ -23,15 +23,43 @@ public sealed class WindowsEventLogService
             using var record = reader.ReadEvent();
             if (record is null) break;
             var provider = record.ProviderName ?? "Windows";
+            var classification = Classify(provider, record.Id, record.Level ?? 0);
             results.Add(new WindowsEventItem(
                 record.TimeCreated?.ToLocalTime() ?? DateTime.MinValue,
                 record.LevelDisplayName ?? "Unknown", provider, record.Id,
-                SafeFormat(record), Classify(provider, record.Id, record.Level ?? 0).Title,
-                Classify(provider, record.Id, record.Level ?? 0).Explanation,
-                Classify(provider, record.Id, record.Level ?? 0).Category));
+                SafeFormat(record), classification.Title, classification.Explanation, classification.Category));
         }
-        return results.OrderByDescending(x => x.Time).Take(MaximumEvents).ToArray();
+
+        return GroupEvents(results).Take(MaximumEvents).ToArray();
     }
+
+    public static IReadOnlyList<WindowsEventItem> GroupEvents(IEnumerable<WindowsEventItem> events) =>
+        events
+            .GroupBy(item => new
+            {
+                item.Provider,
+                item.EventId,
+                item.Level,
+                item.Title,
+                item.Explanation,
+                item.Category
+            })
+            .Select(group =>
+            {
+                var occurrences = group
+                    .SelectMany(item => item.Occurrences)
+                    .OrderByDescending(item => item.Time)
+                    .ToArray();
+                var first = group.First();
+                return first with
+                {
+                    Time = occurrences.FirstOrDefault()?.Time ?? first.Time,
+                    Message = occurrences.FirstOrDefault()?.Message ?? first.Message,
+                    Occurrences = occurrences
+                };
+            })
+            .OrderByDescending(item => item.Time)
+            .ToArray();
 
     private static string SafeFormat(EventRecord record)
     {

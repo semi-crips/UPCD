@@ -1,4 +1,5 @@
 using UPCD.App.Services;
+using UPCD.App.Models;
 using Xunit;
 
 namespace UPCD.Core.Tests;
@@ -27,4 +28,33 @@ public sealed class WindowsEventClassifierTests
         Assert.Equal("Error", result.Category);
         Assert.Contains("may be isolated", result.Explanation);
     }
+    [Fact]
+    public void RepeatedEvents_AreGroupedAndAllDetailsArePreserved()
+    {
+        var firstTime = new DateTime(2026, 12, 1, 1, 0, 0);
+        var secondTime = firstTime.AddMinutes(2);
+        var first = new WindowsEventItem(firstTime, "Warning", "Microsoft-Windows-FilterManager", 11,
+            "First event detail", "Windows warning", "A warning does not necessarily indicate a fault.", "Warning");
+        var second = new WindowsEventItem(secondTime, "Warning", "Microsoft-Windows-FilterManager", 11,
+            "Second event detail", "Windows warning", "A warning does not necessarily indicate a fault.", "Warning");
+
+        var grouped = WindowsEventLogService.GroupEvents([first, second]);
+
+        var item = Assert.Single(grouped);
+        Assert.Equal(2, item.Count);
+        Assert.Equal(secondTime, item.Time);
+        Assert.Equal(new[] { "Second event detail", "First event detail" }, item.Occurrences.Select(x => x.Message));
+    }
+
+    [Fact]
+    public void DifferentEventIds_AreNotGroupedTogether()
+    {
+        var first = new WindowsEventItem(DateTime.Now, "Warning", "Provider", 11, "A", "Warning", "Explanation", "Warning");
+        var second = new WindowsEventItem(DateTime.Now, "Warning", "Provider", 12, "B", "Warning", "Explanation", "Warning");
+
+        var grouped = WindowsEventLogService.GroupEvents([first, second]);
+
+        Assert.Equal(2, grouped.Count);
+    }
+
 }
