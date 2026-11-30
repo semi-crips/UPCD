@@ -80,6 +80,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             OnPropertyChanged();
             OnPropertyChanged(nameof(IsEnglish));
             RefreshLabels();
+            UpdateHealthAssessment();
         }
     }
 

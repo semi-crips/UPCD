@@ -104,8 +104,10 @@ public partial class MainWindow : Window
         {
             _vm.SelectedSection = section;
             var isWindowsErrors = string.Equals(section, _vm.IsEnglish ? "Windows errors" : "Ошибки Windows", StringComparison.Ordinal);
-            MainContent.Visibility = isWindowsErrors ? Visibility.Collapsed : Visibility.Visible;
+            var isHealth = string.Equals(section, _vm.IsEnglish ? "PC health" : "Оценка ПК", StringComparison.Ordinal);
+            MainContent.Visibility = isWindowsErrors || isHealth ? Visibility.Collapsed : Visibility.Visible;
             WindowsErrorsPanel.Visibility = isWindowsErrors ? Visibility.Visible : Visibility.Collapsed;
+            HealthPanel.Visibility = isHealth ? Visibility.Visible : Visibility.Collapsed;
             if (string.Equals(section, _vm.IsEnglish ? "Feedback" : "Обратная связь", StringComparison.Ordinal))
             {
                 OpenExternalLink(FeedbackUrl);
@@ -120,6 +122,9 @@ public partial class MainWindow : Window
             }
         }
     }
+
+    private async void AnalyzeHealth_Click(object sender, RoutedEventArgs e) =>
+        await _vm.AnalyzeWindowsEventsAsync();
 
     private async void AnalyzeWindowsEvents_Click(object sender, RoutedEventArgs e) =>
         await _vm.AnalyzeWindowsEventsAsync();
