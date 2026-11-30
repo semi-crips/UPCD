@@ -14,3 +14,10 @@ public sealed record WindowsEventItem(DateTime Time, string Level, string Provid
     public string Severity { get; init; } = "Низкая";
     public string Recommendation { get; init; } = "Сопоставьте событие со временем появления проблемы.";
 }
+
+public sealed record WindowsEventCorrelation(
+    string Title,
+    string Explanation,
+    string Recommendation,
+    string TimeLabel,
+    string RelatedEventsLabel);
