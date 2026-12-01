@@ -10,23 +10,27 @@ namespace UPCD.App.Services;
 /// </summary>
 public sealed class HardwareMonitoringService
 {
-    public Task<HardwareMonitoringResult> ReadAsync(CancellationToken cancellationToken = default) =>
-        Task.Run(() => Read(cancellationToken), cancellationToken);
+    public Task<HardwareMonitoringResult> ReadAsync(
+        CancellationToken cancellationToken = default, bool isEnglish = false) =>
+        Task.Run(() => Read(cancellationToken, isEnglish), cancellationToken);
 
-    private static HardwareMonitoringResult Read(CancellationToken cancellationToken)
+    private static HardwareMonitoringResult Read(CancellationToken cancellationToken, bool isEnglish)
     {
         var metrics = new List<HardwareMetric>();
-        ReadSensors(metrics, cancellationToken);
+        ReadSensors(metrics, cancellationToken, isEnglish);
         cancellationToken.ThrowIfCancellationRequested();
-        ReadSmartStatus(metrics);
+        ReadSmartStatus(metrics, isEnglish);
 
         var sensorCount = metrics.Count(x => x.Category != "SMART");
         var smartCount = metrics.Count(x => x.Category == "SMART");
-        var status = $"Sensor readings: {sensorCount}; SMART entries: {smartCount}. Values are a snapshot, not a continuous monitor.";
+        var status = isEnglish
+            ? $"Sensor readings: {sensorCount}; SMART entries: {smartCount}. Snapshot only — this is not continuous monitoring."
+            : $"Показателей датчиков: {sensorCount}; записей SMART: {smartCount}. Это разовый снимок, а не непрерывный мониторинг.";
         return new HardwareMonitoringResult(metrics, status);
     }
 
-    private static void ReadSensors(List<HardwareMetric> metrics, CancellationToken cancellationToken)
+    private static void ReadSensors(
+        List<HardwareMetric> metrics, CancellationToken cancellationToken, bool isEnglish)
     {
         Computer? computer = null;
         try
@@ -46,24 +50,36 @@ public sealed class HardwareMonitoringService
             foreach (var hardware in computer.Hardware)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                ReadHardware(hardware, metrics);
+                ReadHardware(hardware, metrics, isEnglish);
             }
-            if (metrics.Count == 0)
-                metrics.Add(new HardwareMetric("Sensors", "No sensor values exposed", "—",
-                    "The platform did not expose supported readings. Try running UPCD as administrator.", "Unavailable"));
+
+            if (!metrics.Any(x => x.Category != "SMART"))
+            {
+                metrics.Add(new HardwareMetric("Sensors",
+                    isEnglish ? "No sensor values exposed" : "Датчики не предоставили показания", "—",
+                    isEnglish
+                        ? "The platform exposed no supported readings. Some devices require administrator rights; other sensors may not be available through the motherboard or driver."
+                        : "Платформа не предоставила поддерживаемые показания. Для некоторых устройств нужны права администратора; часть датчиков может быть недоступна через плату или драйвер.",
+                    isEnglish ? "Unavailable" : "Нет данных"));
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
-            metrics.Add(new HardwareMetric("Sensors", "Sensor access unavailable", "—",
-                $"{ex.GetType().Name}: {ex.Message}", "Unavailable"));
+            metrics.Add(new HardwareMetric("Sensors",
+                isEnglish ? "Sensor access unavailable" : "Доступ к датчикам недоступен", "—",
+                $"{ex.GetType().Name}: {ex.Message}", isEnglish ? "Unavailable" : "Нет данных"));
         }
         finally
         {
-            try { computer?.Close(); } catch { /* Sensor provider cleanup must not crash the app. */ }
+            try { computer?.Close(); } catch { /* Provider cleanup must not crash the app. */ }
         }
     }
 
-    private static void ReadHardware(IHardware hardware, List<HardwareMetric> metrics)
+    private static void ReadHardware(IHardware hardware, List<HardwareMetric> metrics, bool isEnglish)
     {
         try
         {
@@ -93,23 +109,45 @@ public sealed class HardwareMonitoringService
                     SensorType.Voltage => "V",
                     _ => ""
                 };
-                var status = sensor.SensorType == SensorType.Temperature && value >= 95 ? "High"
-                    : sensor.SensorType == SensorType.Temperature && value >= 85 ? "Warning" : "Informational";
+
+                // These are broad display hints, not hardware-specific safety limits.
+                var status = sensor.SensorType == SensorType.Temperature && value >= 95
+                    ? (isEnglish ? "High" : "Высокая")
+                    : sensor.SensorType == SensorType.Temperature && value >= 85
+                        ? (isEnglish ? "Check" : "Проверить")
+                        : (isEnglish ? "Info" : "Справочно");
+
                 metrics.Add(new HardwareMetric(category, $"{hardware.Name} · {sensor.Name}",
-                    $"{value:0.#} {unit}", $"Source: {hardware.HardwareType}; sensor: {sensor.SensorType}", status));
+                    $"{value:0.#} {unit}",
+                    isEnglish
+                        ? $"Source: {hardware.HardwareType}; sensor: {sensor.SensorType}. Temperature labels are generic hints, not device-specific limits."
+                        : $"Источник: {hardware.HardwareType}; тип датчика: {sensor.SensorType}. Температурные отметки ориентировочные, а не индивидуальные пределы устройства.",
+                    status));
             }
         }
         catch (Exception ex)
         {
             metrics.Add(new HardwareMetric("Sensors", hardware.Name, "—",
-                $"Could not read this device: {ex.Message}", "Unavailable"));
+                isEnglish ? $"Could not read this device: {ex.Message}" : $"Не удалось прочитать устройство: {ex.Message}",
+                isEnglish ? "Unavailable" : "Нет данных"));
         }
 
-        foreach (var child in hardware.SubHardware)
-            ReadHardware(child, metrics);
+        // A broken child device must not prevent readings from the remaining devices.
+        try
+        {
+            foreach (var child in hardware.SubHardware)
+                ReadHardware(child, metrics, isEnglish);
+        }
+        catch (Exception ex)
+        {
+            metrics.Add(new HardwareMetric("Sensors",
+                isEnglish ? $"{hardware.Name} sub-devices" : $"{hardware.Name}: дочерние устройства", "—",
+                isEnglish ? $"Could not enumerate sub-devices: {ex.Message}" : $"Не удалось получить дочерние устройства: {ex.Message}",
+                isEnglish ? "Unavailable" : "Нет данных"));
+        }
     }
 
-    private static void ReadSmartStatus(List<HardwareMetric> metrics)
+    private static void ReadSmartStatus(List<HardwareMetric> metrics, bool isEnglish)
     {
         try
         {
@@ -124,24 +162,36 @@ public sealed class HardwareMonitoringService
                 using (item)
                 {
                     found++;
-                    var instance = Convert.ToString(item["InstanceName"]) ?? "Drive";
+                    var instance = Convert.ToString(item["InstanceName"]) ?? (isEnglish ? "Drive" : "Накопитель");
                     var predictsFailure = item["PredictFailure"] is bool flag && flag;
-                    var reason = Convert.ToString(item["Reason"]) ?? "No additional reason supplied";
+                    var reason = Convert.ToString(item["Reason"]) ?? (isEnglish ? "No additional reason supplied" : "Дополнительная причина не указана");
                     metrics.Add(new HardwareMetric("SMART", instance,
-                        predictsFailure ? "Failure predicted" : "No failure predicted",
-                        $"Windows SMART prediction status. {reason}",
-                        predictsFailure ? "Warning" : "Informational"));
+                        predictsFailure
+                            ? (isEnglish ? "Failure predicted" : "Прогнозируется отказ")
+                            : (isEnglish ? "No failure predicted" : "Прогноз отказа отсутствует"),
+                        isEnglish
+                            ? $"Windows legacy SMART prediction status (not a full SMART attribute report). {reason}"
+                            : $"Устаревший интерфейс прогноза SMART в Windows (это не полный отчёт атрибутов SMART). {reason}",
+                        predictsFailure ? (isEnglish ? "Warning" : "Внимание") : (isEnglish ? "Info" : "Справочно")));
                 }
             }
 
             if (found == 0)
-                metrics.Add(new HardwareMetric("SMART", "SMART prediction status unavailable", "No data",
-                    "Windows returned no compatible drive prediction records. This does not mean the drives are healthy.", "Unavailable"));
+                metrics.Add(new HardwareMetric("SMART",
+                    isEnglish ? "SMART prediction data unavailable" : "Данные прогноза SMART недоступны", "No data",
+                    isEnglish
+                        ? "Windows returned no compatible drive prediction records. NVMe and some storage drivers may not expose this legacy interface. This does not mean the drives are healthy."
+                        : "Windows не вернула совместимые записи прогноза отказа. NVMe и некоторые драйверы накопителей могут не поддерживать этот старый интерфейс. Это не означает, что накопители исправны.",
+                    isEnglish ? "Unavailable" : "Нет данных"));
         }
         catch (Exception ex)
         {
-            metrics.Add(new HardwareMetric("SMART", "SMART status unavailable", "No data",
-                $"Windows did not provide SMART prediction status: {ex.Message}", "Unavailable"));
+            metrics.Add(new HardwareMetric("SMART",
+                isEnglish ? "SMART status unavailable" : "Состояние SMART недоступно", "No data",
+                isEnglish
+                    ? $"Windows did not provide legacy SMART prediction status: {ex.Message}"
+                    : $"Windows не предоставила данные через старый интерфейс прогноза SMART: {ex.Message}",
+                isEnglish ? "Unavailable" : "Нет данных"));
         }
     }
 }
