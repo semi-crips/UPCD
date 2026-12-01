@@ -14,6 +14,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private readonly UpdateService _updateService = new();
     private readonly HardwareInventoryService _hardwareInventory = new();
     private readonly WindowsEventLogService _windowsEventLog = new();
+    private readonly HardwareMonitoringService _hardwareMonitoring = new();
+    private bool _isReadingSensors;
     private bool _isReadingWindowsEvents;
     private bool _isScanning;
     private bool _hasScannedHardware;
@@ -25,10 +27,21 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public ObservableCollection<HardwareItem> HardwareItems { get; } = [];
+    public ObservableCollection<HardwareMetric> HardwareMetrics { get; } = [];
     public ObservableCollection<WindowsEventItem> WindowsEvents { get; } = [];
     public ObservableCollection<WindowsEventCorrelation> WindowsCorrelations { get; } = [];
     public ObservableCollection<PcHealthFinding> HealthFindings { get; } = [];
     public PcHealthAssessment? HealthAssessment { get; private set; }
+    public string MonitoringTitle => IsEnglish ? "Hardware monitoring" : "Мониторинг оборудования";
+    public string MonitoringDescription => IsEnglish
+        ? "Read-only snapshot of available temperatures, fan speeds, clocks, loads and drive SMART prediction. Some sensors require administrator rights or may not be exposed by the motherboard."
+        : "Снимок доступных температур, оборотов вентиляторов, частот, нагрузок и SMART-прогноза накопителей в режиме чтения. Для некоторых датчиков могут требоваться права администратора; часть датчиков может не предоставляться платой.";
+    public string MonitoringScanLabel => IsReadingSensors ? (IsEnglish ? "Reading…" : "Считывание…") : (IsEnglish ? "Refresh readings" : "Обновить показатели");
+    public string MonitoringStatus { get; private set; } = "";
+    public string MonitoringEmptyLabel => HardwareMetrics.Count == 0
+        ? (IsEnglish ? "No readings collected yet. Press Refresh readings." : "Показатели ещё не собраны. Нажмите «Обновить показатели».")
+        : string.Empty;
+    public bool IsReadingSensors { get => _isReadingSensors; private set { if (_isReadingSensors == value) return; _isReadingSensors = value; OnPropertyChanged(); OnPropertyChanged(nameof(MonitoringScanLabel)); } }
     public string HealthTitle => IsEnglish ? "PC health assessment" : "Оценка состояния ПК";
     public string HealthDescription => IsEnglish ? "A cautious overview based on collected Windows events. Run the event analysis to calculate the indicator." : "Осторожная оценка по собранным событиям Windows. Запустите анализ журнала, чтобы рассчитать показатель.";
     public string HealthAnalyzeLabel => IsEnglish ? "Analyze Windows events" : "Анализировать события Windows";
@@ -185,6 +198,35 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
     }
 
+    public async Task RefreshMonitoringAsync()
+    {
+        if (IsReadingSensors) return;
+        IsReadingSensors = true;
+        HardwareMetrics.Clear();
+        OnPropertyChanged(nameof(MonitoringEmptyLabel));
+        MonitoringStatus = IsEnglish ? "Reading available hardware sensors and drive SMART status…" : "Считываем доступные датчики оборудования и SMART-состояние накопителей…";
+        OnPropertyChanged(nameof(MonitoringStatus));
+        Status = MonitoringStatus;
+        try
+        {
+            var result = await _hardwareMonitoring.ReadAsync();
+            foreach (var metric in result.Metrics) HardwareMetrics.Add(metric);
+            MonitoringStatus = result.Status;
+            Status = result.Status;
+        }
+        catch (Exception ex)
+        {
+            MonitoringStatus = (IsEnglish ? "Monitoring read failed: " : "Не удалось получить показатели: ") + ex.Message;
+            Status = MonitoringStatus;
+        }
+        finally
+        {
+            IsReadingSensors = false;
+            OnPropertyChanged(nameof(MonitoringStatus));
+            OnPropertyChanged(nameof(MonitoringEmptyLabel));
+        }
+    }
+
     public async Task AnalyzeWindowsEventsAsync()
     {
         if (IsReadingWindowsEvents) return;
@@ -292,7 +334,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         foreach (var property in new[]
         {
-            nameof(Navigation), nameof(IsEnglish), nameof(WindowsErrorsTitle), nameof(WindowsEventsScanLabel), nameof(WindowsEventsDescription), nameof(WindowsEventsEmptyLabel), nameof(WindowsEventsDisclaimer), nameof(WindowsRecommendationLabel), nameof(WindowsSeverityLabel), nameof(WindowsCorrelationsTitle), nameof(WindowsCorrelationsDescription), nameof(WindowsCorrelationsEmptyLabel), nameof(UpdateStatus), nameof(UpdateOptionsEnabled), nameof(HardwareSummary), nameof(CpuSummary), nameof(GpuSummary), nameof(MemorySummary), nameof(WelcomeLabel),
+            nameof(Navigation), nameof(IsEnglish), nameof(MonitoringTitle), nameof(MonitoringDescription), nameof(MonitoringScanLabel), nameof(MonitoringEmptyLabel), nameof(WindowsErrorsTitle), nameof(WindowsEventsScanLabel), nameof(WindowsEventsDescription), nameof(WindowsEventsEmptyLabel), nameof(WindowsEventsDisclaimer), nameof(WindowsRecommendationLabel), nameof(WindowsSeverityLabel), nameof(WindowsCorrelationsTitle), nameof(WindowsCorrelationsDescription), nameof(WindowsCorrelationsEmptyLabel), nameof(UpdateStatus), nameof(UpdateOptionsEnabled), nameof(HardwareSummary), nameof(CpuSummary), nameof(GpuSummary), nameof(MemorySummary), nameof(WelcomeLabel),
             nameof(StatusLabel), nameof(ScanLabel), nameof(SettingsHint), nameof(SettingsLabel),
             nameof(LanguageLabel), nameof(ThemeLabel), nameof(ModeLabel), nameof(AccentLabel),
             nameof(UpdatesLabel), nameof(AutoCheckLabel), nameof(WifiDownloadLabel), nameof(HealthTitle), nameof(HealthDescription), nameof(HealthAnalyzeLabel), nameof(HealthStatusLabel), nameof(HealthSummaryLabel), nameof(HealthCoverageLabel), nameof(HealthDisclaimerLabel), nameof(HealthFindingsTitle), nameof(HealthNoFindingsLabel), nameof(HealthScoreCaption),

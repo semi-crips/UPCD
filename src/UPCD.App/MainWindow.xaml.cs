@@ -103,9 +103,11 @@ public partial class MainWindow : Window
         if (sender is Button { Tag: string section })
         {
             _vm.SelectedSection = section;
+            var isMonitoring = string.Equals(section, _vm.IsEnglish ? "Monitoring" : "Мониторинг", StringComparison.Ordinal);
             var isWindowsErrors = string.Equals(section, _vm.IsEnglish ? "Windows errors" : "Ошибки Windows", StringComparison.Ordinal);
             var isHealth = string.Equals(section, _vm.IsEnglish ? "PC health" : "Оценка ПК", StringComparison.Ordinal);
-            MainContent.Visibility = isWindowsErrors || isHealth ? Visibility.Collapsed : Visibility.Visible;
+            MainContent.Visibility = isWindowsErrors || isHealth || isMonitoring ? Visibility.Collapsed : Visibility.Visible;
+            MonitoringPanel.Visibility = isMonitoring ? Visibility.Visible : Visibility.Collapsed;
             WindowsErrorsPanel.Visibility = isWindowsErrors ? Visibility.Visible : Visibility.Collapsed;
             HealthPanel.Visibility = isHealth ? Visibility.Visible : Visibility.Collapsed;
             if (string.Equals(section, _vm.IsEnglish ? "Feedback" : "Обратная связь", StringComparison.Ordinal))
@@ -114,7 +116,7 @@ public partial class MainWindow : Window
                 return;
             }
 
-            if (!isWindowsErrors)
+            if (!isWindowsErrors && !isMonitoring)
             {
                 _vm.Status = _vm.IsEnglish
                     ? $"The {section} module is planned; this preview does not perform hardware operations."
@@ -122,6 +124,9 @@ public partial class MainWindow : Window
             }
         }
     }
+
+    private async void RefreshMonitoring_Click(object sender, RoutedEventArgs e) =>
+        await _vm.RefreshMonitoringAsync();
 
     private async void AnalyzeHealth_Click(object sender, RoutedEventArgs e) =>
         await _vm.AnalyzeWindowsEventsAsync();
