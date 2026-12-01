@@ -141,13 +141,51 @@ public sealed class HardwareMonitoringService
 
             if (isCpu && !hasValidCpuTemperature)
             {
+                var sensorDiagnostics = hardware.Sensors
+                    .Where(x => x.SensorType == SensorType.Temperature)
+                    .Take(8)
+                    .Select(x => $"{x.Name}: {(x.Value is float reading && float.IsFinite(reading) ? $"{reading:0.#} °C" : "null")}")
+                    .ToList();
+
+                var reportLines = Array.Empty<string>();
+                try
+                {
+                    reportLines = hardware.GetReport()
+                        .Split(new[] { "\\r\\n", "\\n" }, StringSplitOptions.RemoveEmptyEntries)
+                        .Where(line =>
+                            line.Contains("PawnIO", StringComparison.OrdinalIgnoreCase) ||
+                            line.Contains("SMU", StringComparison.OrdinalIgnoreCase) ||
+                            line.Contains("error", StringComparison.OrdinalIgnoreCase) ||
+                            line.Contains("fail", StringComparison.OrdinalIgnoreCase) ||
+                            line.Contains("access", StringComparison.OrdinalIgnoreCase) ||
+                            line.Contains("module", StringComparison.OrdinalIgnoreCase) ||
+                            line.Contains("driver", StringComparison.OrdinalIgnoreCase))
+                        .Take(8)
+                        .Select(line => line.Trim())
+                        .ToArray();
+                }
+                catch
+                {
+                    // Diagnostic reporting must never interrupt the hardware snapshot.
+                }
+
+                var diagnosticDetails = new List<string>();
+                if (sensorDiagnostics.Count > 0)
+                    diagnosticDetails.Add((isEnglish ? "CPU temperature channels: " : "Каналы температуры CPU: ") +
+                        string.Join("; ", sensorDiagnostics));
+                if (reportLines.Length > 0)
+                    diagnosticDetails.Add((isEnglish ? "Hardware provider diagnostics: " : "Диагностика аппаратного модуля: ") +
+                        string.Join(" | ", reportLines));
+
+                var baseMessage = isEnglish
+                    ? "No valid CPU temperature was provided. Zero-degree readings are ignored rather than shown as real temperature. Try closing other hardware-monitoring tools and launching UPCD once with Run as administrator; this checks whether Windows is blocking low-level sensor access. UPCD does not change BIOS settings."
+                    : "Не удалось получить достоверную температуру процессора. Показания 0 °C скрываются, а не выдаются за реальные. Попробуйте закрыть другие программы мониторинга и один раз запустить UPCD от имени администратора: так проверим, не блокирует ли Windows низкоуровневый доступ к датчикам. UPCD не изменяет настройки BIOS.";
+                if (diagnosticDetails.Count > 0)
+                    baseMessage += " " + string.Join(" ", diagnosticDetails);
+
                 metrics.Add(new HardwareMetric("Temperature",
                     isEnglish ? $"{hardware.Name} · CPU temperature" : $"{hardware.Name} · температура процессора",
-                    "—",
-                    isEnglish
-                        ? "No valid CPU temperature was provided. A zero-degree reading from an unsupported sensor is ignored rather than shown as a real temperature. Check sensor access, motherboard support, and monitoring permissions."
-                        : "Не удалось получить достоверную температуру процессора. Показание 0 °C от неподдерживаемого датчика скрыто, а не выдано за реальную температуру. Проверьте доступ к датчикам, поддержку материнской платы и права приложения.",
-                    isEnglish ? "Unavailable" : "Нет данных"));
+                    "—", baseMessage, isEnglish ? "Unavailable" : "Нет данных"));
             }
         }
         catch (Exception ex)
