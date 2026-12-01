@@ -103,17 +103,36 @@ public partial class MainWindow : Window
         if (sender is Button { Tag: string section })
         {
             _vm.SelectedSection = section;
+            var isMonitoring = string.Equals(section, _vm.IsEnglish ? "Monitoring" : "Мониторинг", StringComparison.Ordinal);
+            var isWindowsErrors = string.Equals(section, _vm.IsEnglish ? "Windows errors" : "Ошибки Windows", StringComparison.Ordinal);
+            var isHealth = string.Equals(section, _vm.IsEnglish ? "PC health" : "Оценка ПК", StringComparison.Ordinal);
+            MainContent.Visibility = isWindowsErrors || isHealth || isMonitoring ? Visibility.Collapsed : Visibility.Visible;
+            MonitoringPanel.Visibility = isMonitoring ? Visibility.Visible : Visibility.Collapsed;
+            WindowsErrorsPanel.Visibility = isWindowsErrors ? Visibility.Visible : Visibility.Collapsed;
+            HealthPanel.Visibility = isHealth ? Visibility.Visible : Visibility.Collapsed;
             if (string.Equals(section, _vm.IsEnglish ? "Feedback" : "Обратная связь", StringComparison.Ordinal))
             {
                 OpenExternalLink(FeedbackUrl);
                 return;
             }
 
-            _vm.Status = _vm.IsEnglish
-                ? $"The {section} module is planned; this preview does not perform hardware operations."
-                : $"Модуль «{section}» запланирован; эта версия пока не выполняет операции с оборудованием.";
+            if (!isWindowsErrors && !isMonitoring)
+            {
+                _vm.Status = _vm.IsEnglish
+                    ? $"The {section} module is planned; this preview does not perform hardware operations."
+                    : $"Модуль «{section}» запланирован; эта версия пока не выполняет операции с оборудованием.";
+            }
         }
     }
+
+    private async void RefreshMonitoring_Click(object sender, RoutedEventArgs e) =>
+        await _vm.RefreshMonitoringAsync();
+
+    private async void AnalyzeHealth_Click(object sender, RoutedEventArgs e) =>
+        await _vm.AnalyzeWindowsEventsAsync();
+
+    private async void AnalyzeWindowsEvents_Click(object sender, RoutedEventArgs e) =>
+        await _vm.AnalyzeWindowsEventsAsync();
 
     private async void Scan_Click(object sender, RoutedEventArgs e)
     {
