@@ -176,13 +176,14 @@
        <ItemsControl.ItemTemplate><DataTemplate>
         <Border Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,4">
          <Grid>
-          <Grid.ColumnDefinitions><ColumnDefinition Width="115"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="115"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <TextBlock Text="{Binding Category}" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" VerticalAlignment="Top"/>
           <StackPanel Grid.Column="1">
            <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
-           <TextBlock Text="{Binding Details}" Foreground="{DynamicResource SecondaryText}" FontSize="11" Margin="0,4,0,0"/>
+           <TextBlock Text="{Binding Details}" Foreground="{DynamicResource SecondaryText}" FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap"/>
           </StackPanel>
           <TextBlock Grid.Column="2" Text="{Binding Value}" FontWeight="SemiBold" Margin="10,0,0,0" VerticalAlignment="Top"/>
+          <TextBlock Grid.Column="3" Text="{Binding Status}" Foreground="{DynamicResource SecondaryText}" FontSize="10" Margin="12,0,0,0" VerticalAlignment="Top"/>
          </Grid>
         </Border>
        </DataTemplate></ItemsControl.ItemTemplate>
