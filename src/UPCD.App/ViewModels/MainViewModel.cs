@@ -34,8 +34,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public PcHealthAssessment? HealthAssessment { get; private set; }
     public string MonitoringTitle => IsEnglish ? "Hardware monitoring" : "Мониторинг оборудования";
     public string MonitoringDescription => IsEnglish
-        ? "Read-only snapshot of available temperatures, fan speeds, clocks, loads and drive SMART prediction. Some sensors require administrator rights or may not be exposed by the motherboard."
-        : "Снимок доступных температур, оборотов вентиляторов, частот, нагрузок и SMART-прогноза накопителей в режиме чтения. Для некоторых датчиков могут требоваться права администратора; часть датчиков может не предоставляться платой.";
+        ? "Read-only snapshot of available temperatures, fan speeds, clocks, loads and legacy Windows SMART prediction. SMART prediction is not a full attribute report; some sensors require administrator rights or may not be exposed by the hardware or driver."
+        : "Снимок доступных температур, оборотов вентиляторов, частот, нагрузок и прогноза SMART через старый интерфейс Windows. Это не полный отчёт SMART; для некоторых датчиков нужны права администратора, а часть может быть недоступна через оборудование или драйвер.";
     public string MonitoringScanLabel => IsReadingSensors ? (IsEnglish ? "Reading…" : "Считывание…") : (IsEnglish ? "Refresh readings" : "Обновить показатели");
     public string MonitoringStatus { get; private set; } = "";
     public string MonitoringEmptyLabel => HardwareMetrics.Count == 0
@@ -142,8 +142,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public string StatusLabel => IsEnglish ? "BETA PREVIEW" : "БЕТА-ПРЕДВАРИТЕЛЬНАЯ ВЕРСИЯ";
     public string ScanLabel => IsScanning ? (IsEnglish ? "Scanning…" : "Сканирование…") : (IsEnglish ? "Scan hardware" : "Определить оборудование");
     public string SettingsHint => IsEnglish
-        ? "Read-only hardware inventory is available. Live sensors and diagnostic tests are still being developed."
-        : "Доступен сбор сведений об оборудовании в режиме чтения. Мониторинг датчиков и диагностические тесты ещё разрабатываются.";
+        ? "Hardware inventory and on-demand sensor snapshots are available in read-only mode. Diagnostic tests are still being developed."
+        : "Сбор сведений об оборудовании и разовые снимки показаний датчиков доступны в режиме чтения. Диагностические тесты ещё разрабатываются.";
     public string SettingsLabel => IsEnglish ? "Settings" : "Настройки";
     public string LanguageLabel => IsEnglish ? "Language" : "Язык";
     public string ThemeLabel => IsEnglish ? "Theme" : "Тема";
@@ -204,12 +204,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
         IsReadingSensors = true;
         HardwareMetrics.Clear();
         OnPropertyChanged(nameof(MonitoringEmptyLabel));
-        MonitoringStatus = IsEnglish ? "Reading available hardware sensors and drive SMART status…" : "Считываем доступные датчики оборудования и SMART-состояние накопителей…";
+        MonitoringStatus = IsEnglish ? "Reading available hardware sensors and drive SMART status…" : "Считываем доступные датчики оборудования и состояние SMART накопителей…";
         OnPropertyChanged(nameof(MonitoringStatus));
         Status = MonitoringStatus;
         try
         {
-            var result = await _hardwareMonitoring.ReadAsync();
+            var result = await _hardwareMonitoring.ReadAsync(isEnglish: IsEnglish);
             foreach (var metric in result.Metrics) HardwareMetrics.Add(metric);
             MonitoringStatus = result.Status;
             Status = result.Status;
