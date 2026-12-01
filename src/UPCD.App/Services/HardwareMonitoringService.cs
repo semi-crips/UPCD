@@ -151,7 +151,7 @@ public sealed class HardwareMonitoringService
                 try
                 {
                     reportLines = hardware.GetReport()
-                        .Split(new[] { "\\r\\n", "\\n" }, StringSplitOptions.RemoveEmptyEntries)
+                        .Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries)
                         .Where(line =>
                             line.Contains("PawnIO", StringComparison.OrdinalIgnoreCase) ||
                             line.Contains("SMU", StringComparison.OrdinalIgnoreCase) ||
