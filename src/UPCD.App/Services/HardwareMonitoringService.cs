@@ -81,6 +81,9 @@ public sealed class HardwareMonitoringService
 
     private static void ReadHardware(IHardware hardware, List<HardwareMetric> metrics, bool isEnglish)
     {
+        var isCpu = hardware.HardwareType == HardwareType.Cpu;
+        var hasValidCpuTemperature = false;
+
         try
         {
             hardware.Update();
@@ -88,6 +91,17 @@ public sealed class HardwareMonitoringService
             {
                 if (sensor.Value is not float value || !float.IsFinite(value))
                     continue;
+
+                if (isCpu && sensor.SensorType == SensorType.Temperature)
+                {
+                    // LibreHardwareMonitor can expose an unsupported AMD CPU temperature
+                    // channel as exactly 0 °C. A powered CPU cannot meaningfully report
+                    // that as its operating temperature, so never present it as real data.
+                    if (value <= 0)
+                        continue;
+
+                    hasValidCpuTemperature = true;
+                }
 
                 var category = sensor.SensorType switch
                 {
@@ -123,6 +137,17 @@ public sealed class HardwareMonitoringService
                         ? $"Source: {hardware.HardwareType}; sensor: {sensor.SensorType}. Temperature labels are generic hints, not device-specific limits."
                         : $"Источник: {hardware.HardwareType}; тип датчика: {sensor.SensorType}. Температурные отметки ориентировочные, а не индивидуальные пределы устройства.",
                     status));
+            }
+
+            if (isCpu && !hasValidCpuTemperature)
+            {
+                metrics.Add(new HardwareMetric("Temperature",
+                    isEnglish ? $"{hardware.Name} · CPU temperature" : $"{hardware.Name} · температура процессора",
+                    "—",
+                    isEnglish
+                        ? "No valid CPU temperature was provided. A zero-degree reading from an unsupported sensor is ignored rather than shown as a real temperature. Check sensor access, motherboard support, and monitoring permissions."
+                        : "Не удалось получить достоверную температуру процессора. Показание 0 °C от неподдерживаемого датчика скрыто, а не выдано за реальную температуру. Проверьте доступ к датчикам, поддержку материнской платы и права приложения.",
+                    isEnglish ? "Unavailable" : "Нет данных"));
             }
         }
         catch (Exception ex)
