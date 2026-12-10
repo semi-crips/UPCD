@@ -170,7 +170,11 @@
     <Border Style="{StaticResource GlassPanel}" Margin="0,0,0,16">
      <StackPanel>
       <TextBlock Text="{Binding MonitoringDescription}" Foreground="{DynamicResource SecondaryText}" Margin="0,0,0,12"/>
-      <Button Content="{Binding MonitoringScanLabel}" HorizontalAlignment="Left" Click="RefreshMonitoring_Click" Background="{DynamicResource AccentBrush}"/>
+      <WrapPanel Margin="0,0,0,4">
+       <Button Content="{Binding MonitoringStartLabel}" IsEnabled="{Binding CanStartMonitoring}" Click="StartMonitoring_Click" Background="{DynamicResource AccentBrush}"/>
+       <Button Content="{Binding MonitoringStopLabel}" IsEnabled="{Binding IsMonitoring}" Click="StopMonitoring_Click" Margin="8,4,0,4"/>
+       <Button Content="{Binding MonitoringScanLabel}" IsEnabled="{Binding CanRefreshMonitoring}" Click="RefreshMonitoring_Click" Margin="8,4,0,4"/>
+      </WrapPanel>
       <TextBlock Text="{Binding MonitoringEmptyLabel}" Foreground="{DynamicResource SecondaryText}" Margin="0,12,0,4"/>
       <ItemsControl ItemsSource="{Binding HardwareMetrics}" Margin="0,8,0,0">
        <ItemsControl.ItemTemplate><DataTemplate>
