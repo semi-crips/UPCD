@@ -171,6 +171,7 @@
      <StackPanel>
       <TextBlock Text="{Binding MonitoringDescription}" Foreground="{DynamicResource SecondaryText}" Margin="0,0,0,12"/>
       <Button Content="{Binding MonitoringScanLabel}" HorizontalAlignment="Left" Click="RefreshMonitoring_Click" Background="{DynamicResource AccentBrush}"/>
+      <CheckBox x:Name="MonitoringAutoRefreshBox" Content="Автообновление каждые 5 сек. / Auto-refresh every 5 sec." Checked="MonitoringAutoRefresh_Changed" Unchecked="MonitoringAutoRefresh_Changed" Foreground="{DynamicResource PrimaryText}" Margin="0,10,0,4" ToolTip="Работает только пока открыт раздел мониторинга / Runs only while Monitoring is open."/>
       <TextBlock Text="{Binding MonitoringEmptyLabel}" Foreground="{DynamicResource SecondaryText}" Margin="0,12,0,4"/>
       <ItemsControl ItemsSource="{Binding HardwareMetrics}" Margin="0,8,0,0">
        <ItemsControl.ItemTemplate><DataTemplate>
