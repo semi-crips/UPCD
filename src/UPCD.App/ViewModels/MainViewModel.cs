@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Globalization;
+using System.Windows.Media;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Media;
@@ -18,6 +20,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private bool _isReadingSensors;
     private CancellationTokenSource? _monitoringCts;
     private Task? _monitoringLoopTask;
+    private readonly Dictionary<string, HistoryBuffer> _history = new(StringComparer.OrdinalIgnoreCase);
+    private const int MaxHistorySamples = 120;
+    private const int MaxHistorySeries = 8;
     private bool _isReadingWindowsEvents;
     private bool _isScanning;
     private bool _hasScannedHardware;
@@ -30,6 +35,10 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public ObservableCollection<HardwareItem> HardwareItems { get; } = [];
     public ObservableCollection<HardwareMetric> HardwareMetrics { get; } = [];
+    public ObservableCollection<MetricHistorySeries> HistorySeries { get; } = [];
+    public string HistoryTitle => IsEnglish ? "Live history" : "История показателей";
+    public string HistoryDescription => IsEnglish ? "Charts show up to the latest 10 minutes while this app is open. History is kept in memory only and is cleared when UPCD closes." : "Графики показывают до последних 10 минут, пока приложение открыто. История хранится только в памяти и очищается при закрытии UPCD.";
+    public string HistoryEmptyLabel => HistorySeries.Count == 0 ? (IsEnglish ? "No numeric sensor history yet. Start monitoring and wait for a few updates." : "Истории числовых датчиков пока нет. Запустите мониторинг и дождитесь нескольких обновлений.") : string.Empty;
     public ObservableCollection<WindowsEventItem> WindowsEvents { get; } = [];
     public ObservableCollection<WindowsEventCorrelation> WindowsCorrelations { get; } = [];
     public ObservableCollection<PcHealthFinding> HealthFindings { get; } = [];
@@ -274,6 +283,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             cancellationToken.ThrowIfCancellationRequested();
             HardwareMetrics.Clear();
             foreach (var metric in result.Metrics) HardwareMetrics.Add(metric);
+            RecordHistory(result.Metrics);
             var updatedAt = DateTime.Now.ToString("HH:mm:ss");
             MonitoringStatus = result.Status + (IsEnglish
                 ? $" Last updated: {updatedAt}."
@@ -292,6 +302,71 @@ public sealed class MainViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(MonitoringStatus));
             OnPropertyChanged(nameof(MonitoringEmptyLabel));
         }
+    }
+
+    private void RecordHistory(IReadOnlyList<HardwareMetric> metrics)
+    {
+        foreach (var metric in metrics)
+        {
+            if (metric.Category is not ("Temperature" or "Load" or "Clock" or "Fan" or "Voltage"))
+                continue;
+
+            var firstSpace = metric.Value.IndexOf(' ');
+            var numericPart = firstSpace >= 0 ? metric.Value[..firstSpace] : metric.Value;
+            if (!double.TryParse(numericPart, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ||
+                !double.IsFinite(value))
+                continue;
+
+            var key = $"{metric.Category}|{metric.Name}";
+            if (!_history.TryGetValue(key, out var buffer))
+            {
+                if (_history.Count >= MaxHistorySeries)
+                    continue;
+                buffer = new HistoryBuffer(metric.Category, metric.Name, metric.Value[(firstSpace >= 0 ? firstSpace : metric.Value.Length)..].Trim());
+                _history.Add(key, buffer);
+            }
+
+            buffer.Values.Add(value);
+            if (buffer.Values.Count > MaxHistorySamples)
+                buffer.Values.RemoveAt(0);
+        }
+
+        HistorySeries.Clear();
+        foreach (var buffer in _history.Values)
+        {
+            if (buffer.Values.Count == 0) continue;
+            var min = buffer.Values.Min();
+            var max = buffer.Values.Max();
+            var span = Math.Max(max - min, Math.Max(Math.Abs(max) * 0.02, 1));
+            var points = new PointCollection();
+            for (var i = 0; i < buffer.Values.Count; i++)
+            {
+                var x = buffer.Values.Count == 1 ? 4 : 4 + 492d * i / (buffer.Values.Count - 1);
+                var y = 78 - ((buffer.Values[i] - min) / span * 64);
+                points.Add(new System.Windows.Point(x, y));
+            }
+
+            var unit = buffer.Unit;
+            HistorySeries.Add(new MetricHistorySeries
+            {
+                Category = buffer.Category,
+                Name = buffer.Name,
+                CurrentValue = $"{buffer.Values[^1]:0.#} {unit}".Trim(),
+                RangeLabel = IsEnglish
+                    ? $"Min {min:0.#} · Max {max:0.#} {unit}".Trim()
+                    : $"Мин. {min:0.#} · Макс. {max:0.#} {unit}".Trim(),
+                PlotPoints = points
+            });
+        }
+        OnPropertyChanged(nameof(HistoryEmptyLabel));
+    }
+
+    private sealed class HistoryBuffer(string category, string name, string unit)
+    {
+        public string Category { get; } = category;
+        public string Name { get; } = name;
+        public string Unit { get; } = unit;
+        public List<double> Values { get; } = [];
     }
 
     public async Task AnalyzeWindowsEventsAsync()
@@ -401,7 +476,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         foreach (var property in new[]
         {
-            nameof(Navigation), nameof(IsEnglish), nameof(MonitoringTitle), nameof(MonitoringDescription), nameof(MonitoringScanLabel), nameof(MonitoringStartLabel), nameof(MonitoringStopLabel), nameof(MonitoringEmptyLabel), nameof(WindowsErrorsTitle), nameof(WindowsEventsScanLabel), nameof(WindowsEventsDescription), nameof(WindowsEventsEmptyLabel), nameof(WindowsEventsDisclaimer), nameof(WindowsRecommendationLabel), nameof(WindowsSeverityLabel), nameof(WindowsCorrelationsTitle), nameof(WindowsCorrelationsDescription), nameof(WindowsCorrelationsEmptyLabel), nameof(UpdateStatus), nameof(UpdateOptionsEnabled), nameof(HardwareSummary), nameof(CpuSummary), nameof(GpuSummary), nameof(MemorySummary), nameof(WelcomeLabel),
+            nameof(Navigation), nameof(IsEnglish), nameof(MonitoringTitle), nameof(MonitoringDescription), nameof(MonitoringScanLabel), nameof(MonitoringStartLabel), nameof(MonitoringStopLabel), nameof(MonitoringEmptyLabel), nameof(HistoryTitle), nameof(HistoryDescription), nameof(HistoryEmptyLabel), nameof(WindowsErrorsTitle), nameof(WindowsEventsScanLabel), nameof(WindowsEventsDescription), nameof(WindowsEventsEmptyLabel), nameof(WindowsEventsDisclaimer), nameof(WindowsRecommendationLabel), nameof(WindowsSeverityLabel), nameof(WindowsCorrelationsTitle), nameof(WindowsCorrelationsDescription), nameof(WindowsCorrelationsEmptyLabel), nameof(UpdateStatus), nameof(UpdateOptionsEnabled), nameof(HardwareSummary), nameof(CpuSummary), nameof(GpuSummary), nameof(MemorySummary), nameof(WelcomeLabel),
             nameof(StatusLabel), nameof(ScanLabel), nameof(SettingsHint), nameof(SettingsLabel),
             nameof(LanguageLabel), nameof(ThemeLabel), nameof(ModeLabel), nameof(AccentLabel),
             nameof(UpdatesLabel), nameof(AutoCheckLabel), nameof(WifiDownloadLabel), nameof(HealthTitle), nameof(HealthDescription), nameof(HealthAnalyzeLabel), nameof(HealthStatusLabel), nameof(HealthSummaryLabel), nameof(HealthCoverageLabel), nameof(HealthDisclaimerLabel), nameof(HealthFindingsTitle), nameof(HealthNoFindingsLabel), nameof(HealthScoreCaption),
