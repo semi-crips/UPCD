@@ -17,6 +17,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private readonly HardwareInventoryService _hardwareInventory = new();
     private readonly WindowsEventLogService _windowsEventLog = new();
     private readonly HardwareMonitoringService _hardwareMonitoring = new();
+    private readonly MonitoringHistoryService _monitoringHistoryService = new();
     private bool _isReadingSensors;
     private CancellationTokenSource? _monitoringCts;
     private Task? _monitoringLoopTask;
@@ -37,8 +38,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public ObservableCollection<HardwareMetric> HardwareMetrics { get; } = [];
     public ObservableCollection<MetricHistorySeries> HistorySeries { get; } = [];
     public string HistoryTitle => IsEnglish ? "Live history" : "История показателей";
-    public string HistoryDescription => IsEnglish ? "Charts show up to the latest 10 minutes while this app is open. History is kept in memory only and is cleared when UPCD closes." : "Графики показывают до последних 10 минут, пока приложение открыто. История хранится только в памяти и очищается при закрытии UPCD.";
+    public string HistoryDescription => IsEnglish ? "Charts show recent readings. History is saved locally for up to 7 days and can be exported to CSV." : "Графики показывают последние показания. История сохраняется локально до 7 дней и экспортируется в CSV.";
     public string HistoryEmptyLabel => HistorySeries.Count == 0 ? (IsEnglish ? "No numeric sensor history yet. Start monitoring and wait for a few updates." : "Истории числовых датчиков пока нет. Запустите мониторинг и дождитесь нескольких обновлений.") : string.Empty;
+    public string HistoryExportLabel => IsEnglish ? "Export CSV" : "Экспорт CSV";
+    public string HistoryStorageLabel => IsEnglish ? "History is saved locally for up to 7 days." : "История сохраняется локально на срок до 7 дней.";
+    public bool CanExportHistory => _historySamples.Count > 0;
+    private readonly List<MonitoringHistorySample> _historySamples = [];
     public ObservableCollection<WindowsEventItem> WindowsEvents { get; } = [];
     public ObservableCollection<WindowsEventCorrelation> WindowsCorrelations { get; } = [];
     public ObservableCollection<PcHealthFinding> HealthFindings { get; } = [];
@@ -175,7 +180,37 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public async Task InitializeAsync()
     {
         _settings = await _settingsService.LoadAsync();
+        try
+        {
+            var savedSamples = await _monitoringHistoryService.LoadAsync();
+            _historySamples.AddRange(savedSamples);
+            foreach (var sample in savedSamples)
+                AddHistoryValue(sample);
+            RebuildHistoryCharts();
+        }
+        catch (Exception ex)
+        {
+            MonitoringStatus = (IsEnglish ? "Saved monitoring history could not be loaded: " : "Не удалось загрузить сохранённую историю мониторинга: ") + ex.Message;
+        }
         OnPropertyChanged(string.Empty);
+    }
+
+    public async Task ExportMonitoringHistoryAsync(string filePath)
+    {
+        try
+        {
+            var count = await _monitoringHistoryService.ExportCsvAsync(filePath, _historySamples);
+            MonitoringStatus = IsEnglish
+                ? $"Exported {count} monitoring sample(s)."
+                : $"Экспортировано записей показателей: {count}.";
+            Status = MonitoringStatus;
+        }
+        catch (Exception ex)
+        {
+            MonitoringStatus = (IsEnglish ? "CSV export failed: " : "Не удалось экспортировать CSV: ") + ex.Message;
+            Status = MonitoringStatus;
+        }
+        OnPropertyChanged(nameof(MonitoringStatus));
     }
 
     public async Task ScanHardwareAsync()
@@ -283,11 +318,25 @@ public sealed class MainViewModel : INotifyPropertyChanged
             cancellationToken.ThrowIfCancellationRequested();
             HardwareMetrics.Clear();
             foreach (var metric in result.Metrics) HardwareMetrics.Add(metric);
-            RecordHistory(result.Metrics);
+            var newSamples = RecordHistory(result.Metrics);
+            if (newSamples.Count > 0)
+            {
+                try
+                {
+                    await _monitoringHistoryService.AppendAsync(newSamples);
+                }
+                catch (Exception historyException)
+                {
+                    MonitoringStatus = (IsEnglish ? "Live readings are available, but history could not be saved: " : "Текущие показатели доступны, но историю не удалось сохранить: ") + historyException.Message;
+                }
+            }
             var updatedAt = DateTime.Now.ToString("HH:mm:ss");
+            var saveWarning = MonitoringStatus.Contains(IsEnglish ? "could not be saved" : "не удалось сохранить", StringComparison.OrdinalIgnoreCase)
+                ? MonitoringStatus
+                : string.Empty;
             MonitoringStatus = result.Status + (IsEnglish
                 ? $" Last updated: {updatedAt}."
-                : $" Последнее обновление: {updatedAt}.");
+                : $" Последнее обновление: {updatedAt}.") + (string.IsNullOrEmpty(saveWarning) ? string.Empty : " " + saveWarning);
             Status = MonitoringStatus;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
@@ -304,8 +353,10 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
     }
 
-    private void RecordHistory(IReadOnlyList<HardwareMetric> metrics)
+    private List<MonitoringHistorySample> RecordHistory(IReadOnlyList<HardwareMetric> metrics)
     {
+        var timestamp = DateTimeOffset.Now;
+        var added = new List<MonitoringHistorySample>();
         foreach (var metric in metrics)
         {
             if (metric.Category is not ("Temperature" or "Load" or "Clock" or "Fan" or "Voltage"))
@@ -318,19 +369,44 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 continue;
 
             var key = $"{metric.Category}|{metric.Name}";
-            if (!_history.TryGetValue(key, out var buffer))
-            {
-                if (_history.Count >= MaxHistorySeries)
-                    continue;
-                buffer = new HistoryBuffer(metric.Category, metric.Name, metric.Value[(firstSpace >= 0 ? firstSpace : metric.Value.Length)..].Trim());
-                _history.Add(key, buffer);
-            }
+            if (!_history.ContainsKey(key) && _history.Count >= MaxHistorySeries)
+                continue;
 
-            buffer.Values.Add(value);
-            if (buffer.Values.Count > MaxHistorySamples)
-                buffer.Values.RemoveAt(0);
+            var unit = metric.Value[(firstSpace >= 0 ? firstSpace : metric.Value.Length)..].Trim();
+            var sample = new MonitoringHistorySample(timestamp, metric.Category, metric.Name, value, unit);
+            added.Add(sample);
+            AddHistoryValue(sample);
         }
 
+        _historySamples.AddRange(added);
+        var cutoff = DateTimeOffset.Now.AddDays(-7);
+        _historySamples.RemoveAll(x => x.Timestamp < cutoff);
+        if (_historySamples.Count > 50000)
+            _historySamples.RemoveRange(0, _historySamples.Count - 50000);
+        RebuildHistoryCharts();
+        OnPropertyChanged(nameof(CanExportHistory));
+        return added;
+    }
+
+    private void AddHistoryValue(MonitoringHistorySample sample)
+    {
+        var key = $"{sample.Category}|{sample.Name}";
+        if (!_history.TryGetValue(key, out var buffer))
+        {
+            if (_history.Count >= MaxHistorySeries)
+                return;
+            buffer = new HistoryBuffer(sample.Category, sample.Name, sample.Unit);
+            _history.Add(key, buffer);
+        }
+
+        buffer.Unit = sample.Unit;
+        buffer.Values.Add(sample.Value);
+        if (buffer.Values.Count > MaxHistorySamples)
+            buffer.Values.RemoveAt(0);
+    }
+
+    private void RebuildHistoryCharts()
+    {
         HistorySeries.Clear();
         foreach (var buffer in _history.Values)
         {
@@ -365,7 +441,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         public string Category { get; } = category;
         public string Name { get; } = name;
-        public string Unit { get; } = unit;
+        public string Unit { get; set; } = unit;
         public List<double> Values { get; } = [];
     }
 
@@ -476,7 +552,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         foreach (var property in new[]
         {
-            nameof(Navigation), nameof(IsEnglish), nameof(MonitoringTitle), nameof(MonitoringDescription), nameof(MonitoringScanLabel), nameof(MonitoringStartLabel), nameof(MonitoringStopLabel), nameof(MonitoringEmptyLabel), nameof(HistoryTitle), nameof(HistoryDescription), nameof(HistoryEmptyLabel), nameof(WindowsErrorsTitle), nameof(WindowsEventsScanLabel), nameof(WindowsEventsDescription), nameof(WindowsEventsEmptyLabel), nameof(WindowsEventsDisclaimer), nameof(WindowsRecommendationLabel), nameof(WindowsSeverityLabel), nameof(WindowsCorrelationsTitle), nameof(WindowsCorrelationsDescription), nameof(WindowsCorrelationsEmptyLabel), nameof(UpdateStatus), nameof(UpdateOptionsEnabled), nameof(HardwareSummary), nameof(CpuSummary), nameof(GpuSummary), nameof(MemorySummary), nameof(WelcomeLabel),
+            nameof(Navigation), nameof(IsEnglish), nameof(MonitoringTitle), nameof(MonitoringDescription), nameof(MonitoringScanLabel), nameof(MonitoringStartLabel), nameof(MonitoringStopLabel), nameof(MonitoringEmptyLabel), nameof(HistoryTitle), nameof(HistoryDescription), nameof(HistoryEmptyLabel), nameof(HistoryExportLabel), nameof(HistoryStorageLabel), nameof(WindowsErrorsTitle), nameof(WindowsEventsScanLabel), nameof(WindowsEventsDescription), nameof(WindowsEventsEmptyLabel), nameof(WindowsEventsDisclaimer), nameof(WindowsRecommendationLabel), nameof(WindowsSeverityLabel), nameof(WindowsCorrelationsTitle), nameof(WindowsCorrelationsDescription), nameof(WindowsCorrelationsEmptyLabel), nameof(UpdateStatus), nameof(UpdateOptionsEnabled), nameof(HardwareSummary), nameof(CpuSummary), nameof(GpuSummary), nameof(MemorySummary), nameof(WelcomeLabel),
             nameof(StatusLabel), nameof(ScanLabel), nameof(SettingsHint), nameof(SettingsLabel),
             nameof(LanguageLabel), nameof(ThemeLabel), nameof(ModeLabel), nameof(AccentLabel),
             nameof(UpdatesLabel), nameof(AutoCheckLabel), nameof(WifiDownloadLabel), nameof(HealthTitle), nameof(HealthDescription), nameof(HealthAnalyzeLabel), nameof(HealthStatusLabel), nameof(HealthSummaryLabel), nameof(HealthCoverageLabel), nameof(HealthDisclaimerLabel), nameof(HealthFindingsTitle), nameof(HealthNoFindingsLabel), nameof(HealthScoreCaption),

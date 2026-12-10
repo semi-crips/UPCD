@@ -139,6 +139,21 @@ public partial class MainWindow : Window
     private async void RefreshMonitoring_Click(object sender, RoutedEventArgs e) =>
         await _vm.RefreshMonitoringAsync();
 
+    private async void ExportHistory_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = _vm.IsEnglish ? "Export monitoring history" : "Экспорт истории мониторинга",
+            Filter = "CSV file (*.csv)|*.csv",
+            DefaultExt = ".csv",
+            AddExtension = true,
+            FileName = $"UPCD-monitoring-{DateTime.Now:yyyyMMdd-HHmmss}.csv"
+        };
+
+        if (dialog.ShowDialog(this) == true)
+            await _vm.ExportMonitoringHistoryAsync(dialog.FileName);
+    }
+
     private async void AnalyzeHealth_Click(object sender, RoutedEventArgs e) =>
         await _vm.AnalyzeWindowsEventsAsync();
 
