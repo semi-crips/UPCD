@@ -38,7 +38,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public ObservableCollection<HardwareMetric> HardwareMetrics { get; } = [];
     public ObservableCollection<MetricHistorySeries> HistorySeries { get; } = [];
     public string HistoryTitle => IsEnglish ? "Live history" : "История показателей";
-    public string HistoryDescription => IsEnglish ? "Charts show up to the latest 10 minutes while this app is open. History is kept in memory only and is cleared when UPCD closes." : "Графики показывают до последних 10 минут, пока приложение открыто. История хранится только в памяти и очищается при закрытии UPCD.";
+    public string HistoryDescription => IsEnglish ? "Charts show recent readings. History is saved locally for up to 7 days and can be exported to CSV." : "Графики показывают последние показания. История сохраняется локально до 7 дней и экспортируется в CSV.";
     public string HistoryEmptyLabel => HistorySeries.Count == 0 ? (IsEnglish ? "No numeric sensor history yet. Start monitoring and wait for a few updates." : "Истории числовых датчиков пока нет. Запустите мониторинг и дождитесь нескольких обновлений.") : string.Empty;
     public string HistoryExportLabel => IsEnglish ? "Export CSV" : "Экспорт CSV";
     public string HistoryStorageLabel => IsEnglish ? "History is saved locally for up to 7 days." : "История сохраняется локально на срок до 7 дней.";
@@ -331,9 +331,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 }
             }
             var updatedAt = DateTime.Now.ToString("HH:mm:ss");
+            var saveWarning = MonitoringStatus.Contains(IsEnglish ? "could not be saved" : "не удалось сохранить", StringComparison.OrdinalIgnoreCase)
+                ? MonitoringStatus
+                : string.Empty;
             MonitoringStatus = result.Status + (IsEnglish
                 ? $" Last updated: {updatedAt}."
-                : $" Последнее обновление: {updatedAt}.");
+                : $" Последнее обновление: {updatedAt}.") + (string.IsNullOrEmpty(saveWarning) ? string.Empty : " " + saveWarning);
             Status = MonitoringStatus;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
