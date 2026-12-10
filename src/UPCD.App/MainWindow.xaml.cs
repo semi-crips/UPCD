@@ -116,6 +116,11 @@ public partial class MainWindow : Window
                 return;
             }
 
+            if (isMonitoring)
+                _ = _vm.StartMonitoringAsync();
+            else
+                _ = _vm.StopMonitoringAsync();
+
             if (!isWindowsErrors && !isMonitoring)
             {
                 _vm.Status = _vm.IsEnglish
@@ -124,6 +129,12 @@ public partial class MainWindow : Window
             }
         }
     }
+
+    private async void StartMonitoring_Click(object sender, RoutedEventArgs e) =>
+        await _vm.StartMonitoringAsync();
+
+    private async void StopMonitoring_Click(object sender, RoutedEventArgs e) =>
+        await _vm.StopMonitoringAsync();
 
     private async void RefreshMonitoring_Click(object sender, RoutedEventArgs e) =>
         await _vm.RefreshMonitoringAsync();
@@ -137,6 +148,12 @@ public partial class MainWindow : Window
     private async void Scan_Click(object sender, RoutedEventArgs e)
     {
         await _vm.ScanHardwareAsync();
+    }
+
+    protected override async void OnClosed(EventArgs e)
+    {
+        await _vm.StopMonitoringAsync();
+        base.OnClosed(e);
     }
 
     private static bool TryOpenExternalLink(string url)
