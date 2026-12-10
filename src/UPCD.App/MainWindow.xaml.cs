@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using UPCD.App.ViewModels;
 
 namespace UPCD.App;
@@ -13,11 +14,14 @@ public partial class MainWindow : Window
 
     private readonly MainViewModel _vm = new();
     private bool _initializing;
+    private readonly DispatcherTimer _monitoringTimer = new() { Interval = TimeSpan.FromSeconds(5) };
 
     public MainWindow()
     {
         InitializeComponent();
         DataContext = _vm;
+        _monitoringTimer.Tick += async (_, _) => await _vm.RefreshMonitoringAsync();
+        Closed += (_, _) => _monitoringTimer.Stop();
         Loaded += async (_, _) =>
         {
             _initializing = true;
@@ -110,6 +114,10 @@ public partial class MainWindow : Window
             MonitoringPanel.Visibility = isMonitoring ? Visibility.Visible : Visibility.Collapsed;
             WindowsErrorsPanel.Visibility = isWindowsErrors ? Visibility.Visible : Visibility.Collapsed;
             HealthPanel.Visibility = isHealth ? Visibility.Visible : Visibility.Collapsed;
+            if (isMonitoring && MonitoringAutoRefreshBox.IsChecked == true)
+                _monitoringTimer.Start();
+            else
+                _monitoringTimer.Stop();
             if (string.Equals(section, _vm.IsEnglish ? "Feedback" : "Обратная связь", StringComparison.Ordinal))
             {
                 OpenExternalLink(FeedbackUrl);
@@ -123,6 +131,14 @@ public partial class MainWindow : Window
                     : $"Модуль «{section}» запланирован; эта версия пока не выполняет операции с оборудованием.";
             }
         }
+    }
+
+    private void MonitoringAutoRefresh_Changed(object sender, RoutedEventArgs e)
+    {
+        if (MonitoringAutoRefreshBox.IsChecked == true && MonitoringPanel.Visibility == Visibility.Visible)
+            _monitoringTimer.Start();
+        else
+            _monitoringTimer.Stop();
     }
 
     private async void RefreshMonitoring_Click(object sender, RoutedEventArgs e) =>
