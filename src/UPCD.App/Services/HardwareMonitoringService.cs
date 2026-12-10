@@ -1,7 +1,7 @@
 using System.Management;
 using LibreHardwareMonitor.Hardware;
 using LibreHardwareMonitor.KernelDriver;
-using LibreHardwareMonitor.PawnIo;
+using LibreHardwareMonitor.KernelDriver.PawnIo;
 using UPCD.App.Models;
 
 namespace UPCD.App.Services;
