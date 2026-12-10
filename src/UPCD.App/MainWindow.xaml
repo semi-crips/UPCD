@@ -180,6 +180,10 @@
        <StackPanel>
         <TextBlock Text="{Binding HistoryTitle}" FontSize="17" FontWeight="SemiBold"/>
         <TextBlock Text="{Binding HistoryDescription}" Foreground="{DynamicResource SecondaryText}" FontSize="11" Margin="0,4,0,8"/>
+        <DockPanel LastChildFill="False" Margin="0,0,0,8">
+         <TextBlock Text="{Binding HistoryStorageLabel}" Foreground="{DynamicResource SecondaryText}" FontSize="10" VerticalAlignment="Center"/>
+         <Button DockPanel.Dock="Right" Content="{Binding HistoryExportLabel}" Click="ExportHistory_Click" IsEnabled="{Binding CanExportHistory}" Background="{DynamicResource AccentBrush}" Padding="12,5"/>
+        </DockPanel>
         <TextBlock Text="{Binding HistoryEmptyLabel}" Foreground="{DynamicResource SecondaryText}" FontSize="11" Margin="0,2,0,6"/>
         <ItemsControl ItemsSource="{Binding HistorySeries}">
          <ItemsControl.ItemTemplate>
