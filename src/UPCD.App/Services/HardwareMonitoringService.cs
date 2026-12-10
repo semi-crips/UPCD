@@ -1,5 +1,7 @@
 using System.Management;
 using LibreHardwareMonitor.Hardware;
+using LibreHardwareMonitor.KernelDriver;
+using LibreHardwareMonitor.KernelDriver.PawnIo;
 using UPCD.App.Models;
 
 namespace UPCD.App.Services;
@@ -19,6 +21,7 @@ public sealed class HardwareMonitoringService
         var metrics = new List<HardwareMetric>();
         ReadSensors(metrics, cancellationToken, isEnglish);
         cancellationToken.ThrowIfCancellationRequested();
+        ReadCpuFrequencyFallback(metrics, isEnglish);
         ReadSmartStatus(metrics, isEnglish);
 
         var sensorCount = metrics.Count(x => x.Category != "SMART");
@@ -46,6 +49,11 @@ public sealed class HardwareMonitoringService
                 IsNetworkEnabled = false,
                 IsPowerMonitorEnabled = true
             };
+            // PawnIO exposes AMD SMU and other low-level sensor channels on supported systems.
+            // Never install a kernel driver automatically; use it only when the user has installed it.
+            if (PawnIo.IsInstalled)
+                HardwareDriver.Kind = HardwareDriverKind.PawnIo;
+
             computer.Open();
             foreach (var hardware in computer.Hardware)
             {
@@ -177,9 +185,16 @@ public sealed class HardwareMonitoringService
                     diagnosticDetails.Add((isEnglish ? "Hardware provider diagnostics: " : "Диагностика аппаратного модуля: ") +
                         string.Join(" | ", reportLines));
 
+                var pawnIoHint = PawnIo.IsInstalled
+                    ? string.Empty
+                    : (isEnglish
+                        ? " PawnIO is not installed. LibreHardwareMonitor needs a supported hardware driver to access AMD SMU CPU temperature channels. Install PawnIO only from its official project if you choose to enable low-level sensor access: https://github.com/namazso/PawnIO."
+                        : " Драйвер PawnIO не установлен. Для доступа LibreHardwareMonitor к каналам температуры AMD SMU нужен поддерживаемый аппаратный драйвер. Если решите включить низкоуровневый доступ к датчикам, устанавливайте PawnIO только из официального проекта: https://github.com/namazso/PawnIO.");
+
                 var baseMessage = isEnglish
-                    ? "No valid CPU temperature was provided. Zero-degree readings are ignored rather than shown as real temperature. Try closing other hardware-monitoring tools and launching UPCD once with Run as administrator; this checks whether Windows is blocking low-level sensor access. UPCD does not change BIOS settings."
-                    : "Не удалось получить достоверную температуру процессора. Показания 0 °C скрываются, а не выдаются за реальные. Попробуйте закрыть другие программы мониторинга и один раз запустить UPCD от имени администратора: так проверим, не блокирует ли Windows низкоуровневый доступ к датчикам. UPCD не изменяет настройки BIOS.";
+                    ? "No valid CPU temperature was provided. Zero-degree readings are ignored rather than shown as real temperature. UPCD does not change BIOS settings."
+                    : "Не удалось получить достоверную температуру процессора. Показания 0 °C скрываются, а не выдаются за реальные. UPCD не изменяет настройки BIOS.";
+                baseMessage += pawnIoHint;
                 if (diagnosticDetails.Count > 0)
                     baseMessage += " " + string.Join(" ", diagnosticDetails);
 
@@ -208,6 +223,104 @@ public sealed class HardwareMonitoringService
                 isEnglish ? $"Could not enumerate sub-devices: {ex.Message}" : $"Не удалось получить дочерние устройства: {ex.Message}",
                 isEnglish ? "Unavailable" : "Нет данных"));
         }
+    }
+
+    private static void ReadCpuFrequencyFallback(List<HardwareMetric> metrics, bool isEnglish)
+    {
+        // Prefer live per-processor clock sensors from LibreHardwareMonitor. Windows WMI
+        // is a fallback only and is clearly labelled because some systems expose a
+        // nominal/averaged frequency rather than each core's instantaneous boost clock.
+        if (metrics.Any(x => x.Category == "Clock" &&
+            (x.Name.Contains("CPU", StringComparison.OrdinalIgnoreCase) ||
+             x.Name.Contains("Ryzen", StringComparison.OrdinalIgnoreCase))))
+            return;
+
+        try
+        {
+            using var searcher = new ManagementObjectSearcher(
+                @"root\\CIMV2",
+                "SELECT Name, ProcessorFrequency FROM Win32_PerfFormattedData_Counters_ProcessorInformation WHERE Name='_Total'");
+            using var results = searcher.Get();
+            foreach (ManagementObject item in results)
+            {
+                using (item)
+                {
+                    if (!double.TryParse(Convert.ToString(item["ProcessorFrequency"]),
+                            System.Globalization.NumberStyles.Float,
+                            System.Globalization.CultureInfo.InvariantCulture, out var frequency) ||
+                        !double.IsFinite(frequency) || frequency < 100 || frequency > 10000)
+                        continue;
+
+                    var cpuName = ReadCpuName();
+                    metrics.Add(new HardwareMetric("Clock",
+                        $"{cpuName} · {(isEnglish ? "Windows frequency estimate" : "частота по данным Windows")}",
+                        $"{frequency:0} MHz",
+                        isEnglish
+                            ? "Source: Windows performance counters. This is a system-wide estimate and may not match instantaneous per-core boost clocks."
+                            : "Источник: счётчики производительности Windows. Это общесистемная оценка; она может отличаться от мгновенной частоты отдельных ядер.",
+                        isEnglish ? "Estimated" : "Оценка"));
+                    return;
+                }
+            }
+        }
+        catch
+        {
+            // Some Windows installations do not expose this performance class.
+        }
+
+        // Last-resort fallback. CurrentClockSpeed is often nominal rather than live.
+        try
+        {
+            using var searcher = new ManagementObjectSearcher(
+                @"root\\CIMV2", "SELECT Name, CurrentClockSpeed FROM Win32_Processor");
+            using var results = searcher.Get();
+            foreach (ManagementObject item in results)
+            {
+                using (item)
+                {
+                    if (!double.TryParse(Convert.ToString(item["CurrentClockSpeed"]),
+                            System.Globalization.NumberStyles.Float,
+                            System.Globalization.CultureInfo.InvariantCulture, out var frequency) ||
+                        !double.IsFinite(frequency) || frequency < 100 || frequency > 10000)
+                        continue;
+
+                    var cpuName = Convert.ToString(item["Name"]) ?? "CPU";
+                    metrics.Add(new HardwareMetric("Clock",
+                        $"{cpuName} · {(isEnglish ? "Windows reported frequency" : "частота по данным Windows")}",
+                        $"{frequency:0} MHz",
+                        isEnglish
+                            ? "Source: Win32_Processor.CurrentClockSpeed. Windows may report a nominal value; this is not a live per-core boost measurement."
+                            : "Источник: Win32_Processor.CurrentClockSpeed. Windows может сообщать номинальное значение; это не измерение мгновенной частоты каждого ядра.",
+                        isEnglish ? "Estimated" : "Оценка"));
+                    return;
+                }
+            }
+        }
+        catch
+        {
+            // Keep monitoring available even when Windows WMI counters are unavailable.
+        }
+    }
+
+    private static string ReadCpuName()
+    {
+        try
+        {
+            using var searcher = new ManagementObjectSearcher(
+                @"root\\CIMV2", "SELECT Name FROM Win32_Processor");
+            using var results = searcher.Get();
+            foreach (ManagementObject item in results)
+            {
+                using (item)
+                    return Convert.ToString(item["Name"]) ?? "CPU";
+            }
+        }
+        catch
+        {
+            // A generic label is sufficient for the fallback metric.
+        }
+
+        return "CPU";
     }
 
     private static void ReadSmartStatus(List<HardwareMetric> metrics, bool isEnglish)

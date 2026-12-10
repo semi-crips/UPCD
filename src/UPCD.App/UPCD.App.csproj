@@ -12,6 +12,6 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="System.Management" Version="11.0.0" />
-    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.7-pre785" />
+    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.7-pre792" />
   </ItemGroup>
 </Project>
