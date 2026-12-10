@@ -130,5 +130,5 @@ public sealed class MonitoringHistoryService
     }
 
     private static string Escape(string value) =>
-        """ + value.Replace(""", """") + """;
+        "\"" + value.Replace("\"", "\"\"") + "\"";
 }
