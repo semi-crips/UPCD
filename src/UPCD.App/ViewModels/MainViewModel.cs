@@ -16,6 +16,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private readonly WindowsEventLogService _windowsEventLog = new();
     private readonly HardwareMonitoringService _hardwareMonitoring = new();
     private bool _isReadingSensors;
+    private CancellationTokenSource? _monitoringCts;
+    private Task? _monitoringLoopTask;
     private bool _isReadingWindowsEvents;
     private bool _isScanning;
     private bool _hasScannedHardware;
@@ -34,14 +36,19 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public PcHealthAssessment? HealthAssessment { get; private set; }
     public string MonitoringTitle => IsEnglish ? "Hardware monitoring" : "Мониторинг оборудования";
     public string MonitoringDescription => IsEnglish
-        ? "Read-only snapshot of available temperatures, fan speeds, clocks, loads and legacy Windows SMART prediction. SMART prediction is not a full attribute report; some sensors require administrator rights or may not be exposed by the hardware or driver."
-        : "Снимок доступных температур, оборотов вентиляторов, частот, нагрузок и прогноза SMART через старый интерфейс Windows. Это не полный отчёт SMART; для некоторых датчиков нужны права администратора, а часть может быть недоступна через оборудование или драйвер.";
-    public string MonitoringScanLabel => IsReadingSensors ? (IsEnglish ? "Reading…" : "Считывание…") : (IsEnglish ? "Refresh readings" : "Обновить показатели");
+        ? "Live read-only monitoring of available temperatures, fan speeds, clocks and loads. SMART prediction is a legacy Windows signal, not a full drive-health report. Readings update about every 5 seconds while monitoring is running."
+        : "Непрерывный мониторинг доступных температур, оборотов вентиляторов, частот и нагрузок в режиме только чтения. Прогноз SMART — старый сигнал Windows, а не полный отчёт о состоянии диска. При включённом мониторинге показатели обновляются примерно раз в 5 секунд.";
+    public string MonitoringScanLabel => IsReadingSensors ? (IsEnglish ? "Reading…" : "Считывание…") : (IsEnglish ? "Refresh now" : "Обновить сейчас");
+    public string MonitoringStartLabel => IsMonitoring ? (IsEnglish ? "Monitoring is running" : "Мониторинг запущен") : (IsEnglish ? "Start monitoring" : "Запустить мониторинг");
+    public string MonitoringStopLabel => IsEnglish ? "Stop" : "Остановить";
     public string MonitoringStatus { get; private set; } = "";
     public string MonitoringEmptyLabel => HardwareMetrics.Count == 0
-        ? (IsEnglish ? "No readings collected yet. Press Refresh readings." : "Показатели ещё не собраны. Нажмите «Обновить показатели».")
+        ? (IsEnglish ? "No readings collected yet. Start monitoring or refresh now." : "Показатели ещё не собраны. Запустите мониторинг или обновите их вручную.")
         : string.Empty;
-    public bool IsReadingSensors { get => _isReadingSensors; private set { if (_isReadingSensors == value) return; _isReadingSensors = value; OnPropertyChanged(); OnPropertyChanged(nameof(MonitoringScanLabel)); } }
+    public bool IsMonitoring { get; private set; }
+    public bool CanStartMonitoring => !IsMonitoring;
+    public bool CanRefreshMonitoring => !IsReadingSensors;
+    public bool IsReadingSensors { get => _isReadingSensors; private set { if (_isReadingSensors == value) return; _isReadingSensors = value; OnPropertyChanged(); OnPropertyChanged(nameof(MonitoringScanLabel)); OnPropertyChanged(nameof(CanRefreshMonitoring)); } }
     public string HealthTitle => IsEnglish ? "PC health assessment" : "Оценка состояния ПК";
     public string HealthDescription => IsEnglish ? "A cautious overview based on collected Windows events. Run the event analysis to calculate the indicator." : "Осторожная оценка по собранным событиям Windows. Запустите анализ журнала, чтобы рассчитать показатель.";
     public string HealthAnalyzeLabel => IsEnglish ? "Analyze Windows events" : "Анализировать события Windows";
@@ -198,22 +205,82 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
     }
 
-    public async Task RefreshMonitoringAsync()
+    public async Task StartMonitoringAsync()
+    {
+        if (IsMonitoring) return;
+        _monitoringCts = new CancellationTokenSource();
+        IsMonitoring = true;
+        OnPropertyChanged(nameof(IsMonitoring));
+        OnPropertyChanged(nameof(CanStartMonitoring));
+        OnPropertyChanged(nameof(MonitoringStartLabel));
+        MonitoringStatus = IsEnglish
+            ? "Live monitoring started. Updating about every 5 seconds…"
+            : "Непрерывный мониторинг запущен. Обновление примерно раз в 5 секунд…";
+        OnPropertyChanged(nameof(MonitoringStatus));
+        _monitoringLoopTask = RunMonitoringLoopAsync(_monitoringCts.Token);
+        await Task.Yield();
+    }
+
+    public async Task StopMonitoringAsync()
+    {
+        var cts = _monitoringCts;
+        if (cts is null) return;
+        _monitoringCts = null;
+        cts.Cancel();
+        try
+        {
+            if (_monitoringLoopTask is not null)
+                await _monitoringLoopTask;
+        }
+        catch (OperationCanceledException) { }
+        finally
+        {
+            cts.Dispose();
+            _monitoringLoopTask = null;
+            IsMonitoring = false;
+            OnPropertyChanged(nameof(IsMonitoring));
+            OnPropertyChanged(nameof(CanStartMonitoring));
+            OnPropertyChanged(nameof(MonitoringStartLabel));
+            MonitoringStatus = IsEnglish ? "Live monitoring stopped." : "Непрерывный мониторинг остановлен.";
+            OnPropertyChanged(nameof(MonitoringStatus));
+        }
+    }
+
+    private async Task RunMonitoringLoopAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                await RefreshMonitoringAsync(cancellationToken);
+                await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+    }
+
+    public async Task RefreshMonitoringAsync(CancellationToken cancellationToken = default)
     {
         if (IsReadingSensors) return;
         IsReadingSensors = true;
-        HardwareMetrics.Clear();
         OnPropertyChanged(nameof(MonitoringEmptyLabel));
-        MonitoringStatus = IsEnglish ? "Reading available hardware sensors and drive SMART status…" : "Считываем доступные датчики оборудования и состояние SMART накопителей…";
+        MonitoringStatus = IsEnglish
+            ? "Reading available hardware sensors and drive SMART status…"
+            : "Считываем доступные датчики оборудования и состояние SMART накопителей…";
         OnPropertyChanged(nameof(MonitoringStatus));
-        Status = MonitoringStatus;
         try
         {
-            var result = await _hardwareMonitoring.ReadAsync(isEnglish: IsEnglish);
+            var result = await _hardwareMonitoring.ReadAsync(cancellationToken, IsEnglish);
+            cancellationToken.ThrowIfCancellationRequested();
+            HardwareMetrics.Clear();
             foreach (var metric in result.Metrics) HardwareMetrics.Add(metric);
-            MonitoringStatus = result.Status;
-            Status = result.Status;
+            var updatedAt = DateTime.Now.ToString("HH:mm:ss");
+            MonitoringStatus = result.Status + (IsEnglish
+                ? $" Last updated: {updatedAt}."
+                : $" Последнее обновление: {updatedAt}.");
+            Status = MonitoringStatus;
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         catch (Exception ex)
         {
             MonitoringStatus = (IsEnglish ? "Monitoring read failed: " : "Не удалось получить показатели: ") + ex.Message;
@@ -334,7 +401,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         foreach (var property in new[]
         {
-            nameof(Navigation), nameof(IsEnglish), nameof(MonitoringTitle), nameof(MonitoringDescription), nameof(MonitoringScanLabel), nameof(MonitoringEmptyLabel), nameof(WindowsErrorsTitle), nameof(WindowsEventsScanLabel), nameof(WindowsEventsDescription), nameof(WindowsEventsEmptyLabel), nameof(WindowsEventsDisclaimer), nameof(WindowsRecommendationLabel), nameof(WindowsSeverityLabel), nameof(WindowsCorrelationsTitle), nameof(WindowsCorrelationsDescription), nameof(WindowsCorrelationsEmptyLabel), nameof(UpdateStatus), nameof(UpdateOptionsEnabled), nameof(HardwareSummary), nameof(CpuSummary), nameof(GpuSummary), nameof(MemorySummary), nameof(WelcomeLabel),
+            nameof(Navigation), nameof(IsEnglish), nameof(MonitoringTitle), nameof(MonitoringDescription), nameof(MonitoringScanLabel), nameof(MonitoringStartLabel), nameof(MonitoringStopLabel), nameof(MonitoringEmptyLabel), nameof(WindowsErrorsTitle), nameof(WindowsEventsScanLabel), nameof(WindowsEventsDescription), nameof(WindowsEventsEmptyLabel), nameof(WindowsEventsDisclaimer), nameof(WindowsRecommendationLabel), nameof(WindowsSeverityLabel), nameof(WindowsCorrelationsTitle), nameof(WindowsCorrelationsDescription), nameof(WindowsCorrelationsEmptyLabel), nameof(UpdateStatus), nameof(UpdateOptionsEnabled), nameof(HardwareSummary), nameof(CpuSummary), nameof(GpuSummary), nameof(MemorySummary), nameof(WelcomeLabel),
             nameof(StatusLabel), nameof(ScanLabel), nameof(SettingsHint), nameof(SettingsLabel),
             nameof(LanguageLabel), nameof(ThemeLabel), nameof(ModeLabel), nameof(AccentLabel),
             nameof(UpdatesLabel), nameof(AutoCheckLabel), nameof(WifiDownloadLabel), nameof(HealthTitle), nameof(HealthDescription), nameof(HealthAnalyzeLabel), nameof(HealthStatusLabel), nameof(HealthSummaryLabel), nameof(HealthCoverageLabel), nameof(HealthDisclaimerLabel), nameof(HealthFindingsTitle), nameof(HealthNoFindingsLabel), nameof(HealthScoreCaption),
